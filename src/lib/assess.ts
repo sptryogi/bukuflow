@@ -86,7 +86,7 @@ ${blok}
 
 Balas HANYA JSON tanpa teks lain:
 {"butir":[{"no":1,"skor":10,"komentar":"<=15 kata","tahan":false}],"aspek":{"tata_bahasa":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""},"substansi":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""},"berpikir_kritis":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""}}}
-"butir" harus berisi tepat 10 elemen, soal 1..10.`;
+"butir" harus berisi tepat 10 elemen, soal 1..10. Jangan memakai tanda kutip ganda (") di dalam teks komentar/saran; pakai tanda kutip tunggal. Komentar singkat.`;
 }
 
 const nums = (v: unknown): number[] => (Array.isArray(v) ? [...new Set(v.map((x) => Math.round(Number(x))).filter((n) => n >= 1 && n <= 10))].sort((a, b) => a - b) : []);
@@ -96,8 +96,33 @@ const aspek = (v: unknown): Aspek => {
 };
 
 /** Skor dibulatkan ke 0/5/10 dan total DIHITUNG ULANG (bukan dari model). Soal yang tidak dikembalikan model = 0 + tahan. */
+/** Cadangan bila JSON model rusak (mis. tanda kutip ganda di dalam komentar): ambil no/skor/tahan dan daftar aspek dengan regex. Wajib 10 butir lengkap, kalau tidak null (dinilai ulang). */
+function salvage(text: string): Record<string, unknown> | null {
+  const t = text.replace(/```(?:json)?/gi, "");
+  const parts = t.split(/(?="no"\s*:\s*\d+)/).slice(1);
+  const butir: Record<string, unknown>[] = [];
+  for (const seg of parts) {
+    const m = /^"no"\s*:\s*(\d+)\s*,\s*"skor"\s*:\s*(\d+)/.exec(seg);
+    if (!m) continue;
+    const k = /"komentar"\s*:\s*"([\s\S]*?)"\s*,\s*"tahan"/.exec(seg);
+    butir.push({ no: Number(m[1]), skor: Number(m[2]), komentar: k ? k[1].replace(/\\?"/g, "'") : "", tahan: /"tahan"\s*:\s*true/.test(seg.split('"aspek"')[0]) });
+  }
+  if (new Set(butir.map((b) => b.no)).size < 10) return null;
+  const arr = (blok: string, key: string) => {
+    const m = new RegExp(`"${key}"\\s*:\\s*\\[([^\\]]*)\\]`).exec(blok);
+    return m ? (m[1].match(/\d+/g) ?? []).map(Number) : [];
+  };
+  const asp = (name: string) => {
+    const i = t.indexOf(`"${name}"`);
+    const blok = i < 0 ? "" : t.slice(i, i + 900);
+    const sr = /"saran"\s*:\s*"([\s\S]*?)"\s*\}/.exec(blok);
+    return { kuat: arr(blok, "kuat"), perbaikan: arr(blok, "perbaikan"), tahan: arr(blok, "tahan"), saran: sr ? sr[1].replace(/\\?"/g, "'") : "" };
+  };
+  return { butir, aspek: { tata_bahasa: asp("tata_bahasa"), substansi: asp("substansi"), berpikir_kritis: asp("berpikir_kritis") } };
+}
+
 export function parseAssessment(text: string, answers: string[]): Assessment | null {
-  const j = json(text);
+  const j = json(text) ?? salvage(text);
   if (!j || !Array.isArray(j.butir)) return null;
   const by = new Map<number, Record<string, unknown>>();
   for (const b of j.butir as Record<string, unknown>[]) by.set(Math.round(Number(b?.no)), b);
