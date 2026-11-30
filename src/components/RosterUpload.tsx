@@ -82,10 +82,10 @@ export default function RosterUpload({
           )}
           <div className="tablewrap" style={{ maxHeight: 260 }}>
             <table>
-              <thead><tr><th>NIS</th><th>Nama Murid</th><th>Level</th></tr></thead>
+              <thead><tr><th>NIS</th><th>Nama Murid</th><th>Kelas</th><th>Level</th></tr></thead>
               <tbody>
                 {preview.sample.map((r) => (
-                  <tr key={r.nis}><td>{r.nis}</td><td>{r.name}</td><td><Badge level={r.level as Level} /></td></tr>
+                  <tr key={r.nis}><td>{r.nis}</td><td>{r.name}</td><td>{r.kelas ?? "-"}</td><td><Badge level={r.level as Level} /></td></tr>
                 ))}
               </tbody>
             </table>

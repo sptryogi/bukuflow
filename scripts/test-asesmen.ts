@@ -26,7 +26,7 @@ console.log("Lembar PDF");
   const [p0] = await one.copyPages(src, [27]); // DEWI SARTIKA (halaman 28)
   one.addPage(p0);
   const tpl = await openTemplate(Buffer.from(await one.save()).toString("base64"));
-  const bytes = await stampSheet(tpl, { nis: "2024001", name: "Siti Nurhaliza Ánita Putri", date: "26 Nov 2026" });
+  const bytes = await stampSheet(tpl, { nis: "2024001", name: "Siti Nurhaliza Ánita Putri", kelas: 5, level: "Madya", date: "26 Nov 2026" });
   const out = await PDFDocument.load(bytes);
   ok(out.getPageCount() === 1, "1 halaman per murid");
   ok(bytes.length < 60_000, `ukuran per murid ${(bytes.length / 1024).toFixed(1)} KB`);

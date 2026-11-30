@@ -38,7 +38,7 @@ export async function previewRoster(fd: FormData): Promise<Preview> {
       ok: true,
       total: parsed.rows.length,
       counts,
-      sample: parsed.rows.slice(0, 30).map((r) => ({ nis: r.nis, name: r.name, level: r.level })),
+      sample: parsed.rows.slice(0, 30).map((r) => ({ nis: r.nis, name: r.name, kelas: r.kelas, level: r.level })),
       errors: parsed.errors,
     };
   } catch (e) {
@@ -56,14 +56,14 @@ export async function commitRoster(fd: FormData): Promise<Result> {
 
     const rows = parsed.rows;
     const saved = await sql().query(
-      `INSERT INTO students (institution_id, nis, name, level)
-       SELECT $1::int, * FROM unnest($2::text[], $3::text[], $4::text[])
-       ON CONFLICT (institution_id, nis) DO UPDATE SET name = EXCLUDED.name, level = EXCLUDED.level
+      `INSERT INTO students (institution_id, nis, name, level, kelas)
+       SELECT $1::int, * FROM unnest($2::text[], $3::text[], $4::text[], $5::int[])
+       ON CONFLICT (institution_id, nis) DO UPDATE SET name = EXCLUDED.name, level = EXCLUDED.level, kelas = EXCLUDED.kelas
        RETURNING id, nis`,
-      [p.institution_id, rows.map((r) => r.nis), rows.map((r) => r.name), rows.map((r) => r.level)],
+      [p.institution_id, rows.map((r) => r.nis), rows.map((r) => r.name), rows.map((r) => r.level), rows.map((r) => r.kelas)],
     );
     const idOf = new Map<string, number>(saved.map((r) => [r.nis as string, r.id as number]));
-    const roster: RosterRow[] = rows.map((r) => ({ id: idOf.get(r.nis)!, nis: r.nis, name: r.name, level: r.level as Level }));
+    const roster: RosterRow[] = rows.map((r) => ({ id: idOf.get(r.nis)!, nis: r.nis, name: r.name, level: r.level as Level, kelas: r.kelas }));
     const res = await applyRoster(p, roster);
     if (res.ok) refresh();
     return res;

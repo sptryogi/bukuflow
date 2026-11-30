@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const weeks = [];
   for (let w = 1; w <= visible; w++) {
     const win = await windowOf(p, w);
-    weeks.push({ week: w, global: p.week_offset + w, opens: win.opens, closes: win.closes, state: now < win.opens ? "belum" : now <= win.closes ? "buka" : "tutup", graded: sum.get(w) ?? 0, complete: prog.get(w)?.complete ?? false, pending: prog.get(w)?.pending ?? 0 });
+    weeks.push({ week: w, global: p.week_offset + w, opens: win.opens, closes: win.closes, unlocked: win.unlocked, state: now < win.opens ? "belum" : now <= win.closes ? "buka" : "tutup", graded: sum.get(w) ?? 0, complete: prog.get(w)?.complete ?? false, pending: prog.get(w)?.pending ?? 0 });
   }
   const reqW = Number(new URL(req.url).searchParams.get("week"));
   // default: minggu terbaru yang cetaknya sudah dibuka; bila belum ada, minggu 1

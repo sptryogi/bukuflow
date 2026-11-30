@@ -7,7 +7,7 @@ type Row = Record<string, any>;
 const q = () => sql();
 
 const USER_COLS = `id, name, email, role, status, institution_id, school_name, approved_via, created_at::text AS created_at`;
-const PROG_COLS = `id, institution_id, months, weeks, to_char(start_date, 'YYYY-MM-DD') AS start_date, mode, continues_from, week_offset, status, copies, alloc_error`;
+const PROG_COLS = `id, institution_id, months, weeks, to_char(start_date, 'YYYY-MM-DD') AS start_date, mode, continues_from, week_offset, status, copies, alloc_error, alloc_mode, group_size, assess_unlocked`;
 
 export async function userById(id: number): Promise<User | null> {
   const r = await q().query(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [id]);
@@ -86,7 +86,7 @@ export async function getProgram(id: number): Promise<Program | null> {
 
 export async function programRoster(programId: number): Promise<RosterRow[]> {
   const r = await q().query(
-    `SELECT s.id, s.nis, s.name, ps.level FROM program_students ps JOIN students s ON s.id = ps.student_id WHERE ps.program_id = $1`,
+    `SELECT s.id, s.nis, s.name, ps.level, s.kelas, ps.grp FROM program_students ps JOIN students s ON s.id = ps.student_id WHERE ps.program_id = $1`,
     [programId],
   );
   return (r as RosterRow[]).sort((a, b) => a.nis.localeCompare(b.nis, "id", { numeric: true }) || a.id - b.id);

@@ -1,6 +1,6 @@
 // Jalankan: npm test   (Node >= 22.6)
 import { readFileSync } from "node:fs";
-import { generate, audit, TIERS, LEVELS } from "../src/lib/engine.ts";
+import { generate, generateGroups, makeGroups, audit, TIERS, LEVELS } from "../src/lib/engine.ts";
 import type { Book, Stu, Level } from "../src/lib/engine.ts";
 import { firstMondayOfMonth, releasedWeeks, releaseMs, addDays, phase, nextMonthStr, nextMonday, todayWib, resolveStart, dayName } from "../src/lib/schedule.ts";
 
@@ -137,6 +137,22 @@ console.log("Pilihan mulai program");
   ok(resolveStart("awal_bulan", "2026-12", thu) === "2026-12-07" && resolveStart("awal_bulan", "x", thu) === null, "resolveStart awal_bulan valid / tidak valid");
   ok(releasedWeeks("2026-11-19", 12, thu) === 1, "mulai hari ini: minggu 1 langsung terbuka");
   ok(dayName("2026-11-19") === "Kamis", "nama hari Kamis");
+}
+console.log("Mode kelompok");
+{
+  const st = mk(120, 100, 80).map((s, i) => ({ ...s, kelas: 1 + (i % 6) }));
+  const gs = makeGroups(st, 5);
+  ok(gs.every((g) => g.members.length <= 5 && g.members.length >= 3), "ukuran kelompok <= 5 dan seimbang");
+  ok(gs.every((g) => new Set(g.members.map((m) => st.find((s) => s.id === m)!.level)).size === 1 && g.members.every((m) => st.find((s) => s.id === m)!.level === g.level)), "satu kelompok = satu level");
+  ok(gs.flatMap((g) => g.members).length === st.length && new Set(gs.flatMap((g) => g.members)).size === st.length, "semua murid tepat satu kelompok");
+  const r = generateGroups({ students: st, books, copies: 2, weekFrom: 1, weekTo: 48, weekOffset: 0 }, gs);
+  ok(r.errors.length === 0 && r.cells.length === st.length * 48, "48 minggu terbentuk untuk semua murid");
+  const by = new Map<string, Set<number>>();
+  for (const c of r.cells) { const k = `${gs.find((g) => g.members.includes(c.student_id))!.no}:${c.week}`; (by.get(k) ?? by.set(k, new Set()).get(k)!).add(c.book_id); }
+  ok([...by.values()].every((v) => v.size === 1), "anggota satu kelompok membaca judul sama tiap minggu");
+  ok(audit(r.cells, 99).length === 0, "murid/kelompok tidak mengulang judul dalam program");
+  const g1 = gs[0].members;
+  ok(new Set(r.cells.filter((c) => c.student_id === g1[0]).map((c) => c.book_id)).size === 48, "kelompok mendapat 48 judul berbeda");
 }
 console.log(fails === 0 ? "\nSEMUA TES LULUS" : `\n${fails} TES GAGAL`);
 process.exit(fails === 0 ? 0 : 1);

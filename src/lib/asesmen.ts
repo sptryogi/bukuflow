@@ -1,6 +1,6 @@
 import { sql } from "./db";
 import { getAssessSettings, getProgram } from "./q";
-import { assessWindow } from "./schedule";
+import { assessWindow, releaseMs } from "./schedule";
 import type { Program, User } from "./types";
 
 type Row = Record<string, any>;
@@ -17,11 +17,14 @@ export async function programFor(user: User, id: number): Promise<{ p: Program }
 
 export async function windowOf(p: Program, week: number) {
   const s = await getAssessSettings();
-  return { ...assessWindow(p.start_date, week, s.printDay, s.deadlineHours), settings: s };
+  const w = assessWindow(p.start_date, week, s.printDay, s.deadlineHours);
+  // Izin khusus admin (mis. minggu lampau yang sudah diisi manual): buka sejak rilis minggu itu dan tanpa batas akhir.
+  if (p.assess_unlocked?.includes(week)) return { opens: releaseMs(p.start_date, week), closes: Number.MAX_SAFE_INTEGER, settings: s, unlocked: true };
+  return { ...w, settings: s, unlocked: false };
 }
 
 export type SheetRow = {
-  student_id: number; nis: string; name: string; level: string;
+  student_id: number; nis: string; name: string; level: string; kelas: number | null;
   book_id: number | null; title: string | null; has_tpl: boolean;
   score: number | null; status: string | null;
 };
@@ -29,7 +32,7 @@ export type SheetRow = {
 /** Murid + buku minggu itu + ada/tidaknya template + nilai (bila sudah ada). */
 export async function weekRows(programId: number, week: number): Promise<SheetRow[]> {
   const r = (await q().query(
-    `SELECT ps.student_id, s.nis, s.name, ps.level, a.book_id, b.title,
+    `SELECT ps.student_id, s.nis, s.name, ps.level, s.kelas, a.book_id, b.title,
             (t.book_id IS NOT NULL) AS has_tpl, r.score::float AS score, r.status
        FROM program_students ps
        JOIN students s ON s.id = ps.student_id

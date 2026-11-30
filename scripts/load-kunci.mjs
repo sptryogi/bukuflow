@@ -1,11 +1,13 @@
 // Memuat kunci jawaban (10 soal x 101 judul) dari Excel ke database.
 //   npm run db:kunci            -> muat ke database (aman diulang: menimpa)
 //   npm run db:kunci -- --dry   -> hanya cek pencocokan judul
-// Kolom Excel: ISBN_13, Judul, Level, Pembaca, Nomer Pertanyaan, Pertanyaan, Jawaban yang di harapkan.
+// Kolom Excel dikenali dari judulnya: Judul, Nomer Pertanyaan, Pertanyaan, Jawaban yang diharapkan (kolom lain diabaikan).
+// File lain: node --env-file=.env.local scripts/load-kunci.mjs path/ke/file.xlsx
 import ExcelJS from "exceljs";
 import { fileURLToPath } from "node:url";
 
-const file = fileURLToPath(new URL("./kunci/Kunci_Jawaban_101_Asesmen.xlsx", import.meta.url));
+const arg = process.argv.slice(2).find((a) => a.endsWith(".xlsx"));
+const file = arg ?? fileURLToPath(new URL("./kunci/Kunci_Jawaban_101_Asesmen.xlsx", import.meta.url));
 const norm = (s) => String(s).toLowerCase().replace(/&/g, " dan ").replace(/[^a-z0-9]+/g, " ").trim();
 const ALIAS = { "terjadinya selat bali": "legenda selat bali" }; // judul di Excel/PDF beda dengan katalog
 const dry = process.argv.includes("--dry");
@@ -13,12 +15,24 @@ const dry = process.argv.includes("--dry");
 const wb = new ExcelJS.Workbook();
 await wb.xlsx.readFile(file);
 const ws = wb.worksheets[0];
+// Kolom dicari dari JUDUL KOLOM (urutan/kolom tambahan bebas): Judul, Nomer Pertanyaan, Pertanyaan, Jawaban yang diharapkan.
+const hdr = [];
+ws.getRow(1).eachCell((c, i) => hdr.push([i, String(c.value?.richText ? c.value.richText.map((t) => t.text).join("") : c.value ?? "").trim().toLowerCase()]));
+const col = (test) => hdr.find(([, t]) => test(t))?.[0];
+const cTitle = col((t) => t.startsWith("judul"));
+const cNo = col((t) => /^no(m[eo]r)?\b/.test(t));
+const cQ = col((t) => t.startsWith("pertanyaan"));
+const cA = col((t) => t.startsWith("jawaban"));
+if (!cTitle || !cNo || !cQ || !cA) {
+  console.error(`Kolom tidak lengkap. Wajib: Judul, Nomer Pertanyaan, Pertanyaan, Jawaban yang diharapkan. Terbaca: ${hdr.map(([, t]) => t).join(" | ")}`);
+  process.exit(1);
+}
 const rows = [];
 ws.eachRow((r, i) => {
   if (i === 1) return;
   const v = (c) => { const x = r.getCell(c).value; return x && typeof x === "object" && "richText" in x ? x.richText.map((t) => t.text).join("") : x; };
-  const no = Math.round(Number(v(5)));
-  if (v(2) && no >= 1 && no <= 10) rows.push({ title: String(v(2)).trim(), no, question: String(v(6) ?? "").trim(), expected: String(v(7) ?? "").trim() });
+  const no = Math.round(Number(v(cNo)));
+  if (v(cTitle) && no >= 1 && no <= 10) rows.push({ title: String(v(cTitle)).trim(), no, question: String(v(cQ) ?? "").trim(), expected: String(v(cA) ?? "").trim() });
 });
 
 let books;

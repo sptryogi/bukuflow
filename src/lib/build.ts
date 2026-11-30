@@ -1,6 +1,6 @@
 import { sql } from "./db";
 import { allBooks, programCells, readHistory } from "./q";
-import { generate, type Level } from "./engine";
+import { generate, generateGroups, makeGroups, type Group, type Level } from "./engine";
 import type { Program, RosterRow } from "./types";
 import type { Result } from "./result";
 
@@ -16,7 +16,8 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
 
   if (!roster.length) {
     await s`UPDATE programs SET months = ${prog.months}, weeks = ${prog.weeks}, start_date = ${prog.start_date}::date, mode = ${prog.mode},
-            continues_from = ${prog.continues_from}, week_offset = ${prog.week_offset}, copies = ${prog.copies} WHERE id = ${prog.id}`;
+            continues_from = ${prog.continues_from}, week_offset = ${prog.week_offset}, copies = ${prog.copies},
+            alloc_mode = ${prog.alloc_mode}, group_size = ${prog.group_size} WHERE id = ${prog.id}`;
     return { ok: true, message: "Program disimpan. Menunggu data murid." };
   }
 
@@ -24,7 +25,22 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
   const inRoster = new Set(ids);
   const locked = fromWeek > 1 ? existing.filter((c) => c.week < fromWeek && inRoster.has(c.student_id)) : [];
 
-  const gen = generate({
+  // Mode kelompok: pakai kelompok yang sudah tersimpan bila lengkap (program berjalan/ubah durasi); bila tidak, bentuk otomatis.
+  const groupMode = prog.alloc_mode === "kelompok";
+  let groups: Group[] = [];
+  if (groupMode) {
+    const stored = !replaceRoster && roster.every((r) => r.grp != null);
+    if (stored) {
+      const by = new Map<number, Group>();
+      for (const r of roster) {
+        const g = by.get(r.grp!) ?? { no: r.grp!, level: r.level, members: [] };
+        g.members.push(r.id);
+        by.set(r.grp!, g);
+      }
+      groups = [...by.values()].sort((a, b) => a.no - b.no);
+    } else groups = makeGroups(roster.map((r) => ({ id: r.id, nis: r.nis, name: r.name, level: r.level as Level, kelas: r.kelas })), prog.group_size);
+  }
+  const input = {
     students: roster.map((r) => ({ id: r.id, nis: r.nis, name: r.name, level: r.level as Level })),
     books,
     copies: prog.copies,
@@ -34,7 +50,8 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
     locked,
     hardRead: history.hard,
     softRead: history.soft,
-  });
+  };
+  const gen = groupMode ? generateGroups(input, groups) : generate(input);
 
   if (gen.errors.length) {
     await s`UPDATE programs SET alloc_error = ${gen.errors[0]} WHERE id = ${prog.id}`;
@@ -44,7 +61,7 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
   const stmts = [
     s`UPDATE programs SET months = ${prog.months}, weeks = ${prog.weeks}, start_date = ${prog.start_date}::date, mode = ${prog.mode},
         continues_from = ${prog.continues_from}, week_offset = ${prog.week_offset}, copies = ${prog.copies},
-        status = 'siap', alloc_error = NULL WHERE id = ${prog.id}`,
+        alloc_mode = ${prog.alloc_mode}, group_size = ${prog.group_size}, status = 'siap', alloc_error = NULL WHERE id = ${prog.id}`,
     s`DELETE FROM allocations WHERE program_id = ${prog.id} AND (week >= ${fromWeek} OR week > ${prog.weeks})`,
     s`DELETE FROM allocations WHERE program_id = ${prog.id} AND NOT (student_id = ANY(${ids}::int[]))`,
   ];
@@ -55,6 +72,11 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
         SELECT ${prog.id}::int, * FROM unnest(${ids}::int[], ${roster.map((r) => r.level)}::text[])`,
     );
   }
+  const gno = new Map<number, number>();
+  for (const g of groups) for (const m of g.members) gno.set(m, g.no);
+  stmts.push(
+    s`UPDATE program_students ps SET grp = v.grp FROM unnest(${ids}::int[], ${ids.map((id) => gno.get(id) ?? null)}::int[]) AS v(sid, grp) WHERE ps.program_id = ${prog.id} AND ps.student_id = v.sid`,
+  );
   if (gen.cells.length) {
     stmts.push(
       s`INSERT INTO allocations (program_id, student_id, week, book_id)
@@ -65,7 +87,7 @@ export async function persistProgram(prog: Program, roster: RosterRow[], fromWee
   return {
     ok: true,
     crossLevel: gen.crossLevel,
-    message: `Alokasi dibuat untuk ${roster.length} murid (${gen.cells.length} penugasan baru).`,
+    message: `Alokasi dibuat untuk ${roster.length} murid${groupMode ? ` dalam ${groups.length} kelompok (maks. ${prog.group_size} murid per kelompok)` : ""} (${gen.cells.length} penugasan baru).`,
     warnings: [
       gen.peakShare > prog.copies ? `Murid lebih banyak dari judul: pada minggu yang sama satu judul dibaca hingga ${gen.peakShare} murid (dibagi rata). Seorang murid tidak pernah mendapat judul yang sama dua kali.` : "",
       gen.crossLevel ? `${gen.crossLevel} penugasan memakai buku level lain karena judul di level murid sudah habis.` : "",

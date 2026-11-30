@@ -18,16 +18,17 @@ export async function loadPanel(
   const titles: Record<number, string> = {};
   for (const b of books) if (used.has(b.id)) titles[b.id] = b.title;
   const from = siblings.find((s) => s.id !== p.id && s.students > 0);
-  const tabs = ["saat_ini", "tabel", "minggu", "unduh", "asesmen", "murid"];
+  const tabs = ["saat_ini", "tabel", "minggu", "unduh", "asesmen", "murid", "kelola"];
   return {
     role,
-    program: { id: p.id, months: p.months, weeks: p.weeks, start_date: p.start_date, week_offset: p.week_offset, status: p.status, alloc_error: p.alloc_error },
+    program: { id: p.id, months: p.months, weeks: p.weeks, start_date: p.start_date, week_offset: p.week_offset, status: p.status, alloc_error: p.alloc_error, alloc_mode: p.alloc_mode, group_size: p.group_size, assess_unlocked: p.assess_unlocked },
     institution,
     released: st.released,
     phase: st.phase,
     pct: st.pct,
     label: st.label,
     roster,
+    books: role === "admin" ? books : undefined,
     cells,
     titles,
     copyFrom: from ? { id: from.id, label: `program ${from.months} bulan (mulai ${fmtDate(from.start_date)})` } : null,

@@ -20,7 +20,7 @@ export const TIERS: Record<Level, Level[]> = {
 };
 
 export type Book = { id: number; title: string; level: Level };
-export type Stu = { id: number; nis: string; name: string; level: Level };
+export type Stu = { id: number; nis: string; name: string; level: Level; kelas?: number | null };
 export type Cell = { student_id: number; week: number; book_id: number };
 
 export type GenInput = {
@@ -166,4 +166,60 @@ export function audit(cells: Cell[], copies: number): string[] {
   }
   for (const [k, n] of per) if (n > copies) issues.push(`judul:minggu ${k} dipakai ${n} > ${copies}`);
   return issues;
+}
+
+// ---------- Mode kelompok: 1 kelompok = 1 level = 1 buku per minggu ----------
+export type Group = { no: number; level: Level; members: number[] };
+
+/**
+ * Membentuk kelompok otomatis per level: maksimal `size` murid per kelompok, ukuran diseimbangkan (mis. 11 murid, maks 5 -> 4/4/3).
+ * Murid diurutkan menurut kelas lalu NIS agar teman sekelas cenderung satu kelompok. Nomor kelompok urut lintas level (Pemula, Madya, Mahir).
+ */
+export function makeGroups(students: Stu[], size: number): Group[] {
+  const groups: Group[] = [];
+  let no = 1;
+  for (const lv of LEVELS) {
+    const list = students.filter((s) => s.level === lv).sort((a, b) => (a.kelas ?? 0) - (b.kelas ?? 0) || byNis(a, b));
+    if (!list.length) continue;
+    const k = Math.ceil(list.length / Math.max(1, size));
+    const base = Math.floor(list.length / k);
+    const extra = list.length % k;
+    let at = 0;
+    for (let i = 0; i < k; i++) {
+      const n = base + (i < extra ? 1 : 0);
+      groups.push({ no: no++, level: lv, members: list.slice(at, at + n).map((s) => s.id) });
+      at += n;
+    }
+  }
+  return groups;
+}
+
+/** Alokasi per kelompok: tiap kelompok diperlakukan sebagai satu "murid" (tidak pernah mengulang judul), lalu hasilnya disalin ke semua anggota. */
+export function generateGroups(inp: GenInput, groups: Group[]): GenResult {
+  const gOf = new Map<number, Group>();
+  for (const g of groups) for (const m of g.members) gOf.set(m, g);
+  const virtual: Stu[] = groups.map((g) => ({ id: g.no, nis: String(g.no).padStart(6, "0"), name: `Kelompok ${g.no}`, level: g.level }));
+  const union = (src?: Map<number, Set<number>>) => {
+    if (!src) return undefined;
+    const out = new Map<number, Set<number>>();
+    for (const g of groups) {
+      const set = new Set<number>();
+      for (const m of g.members) for (const b of src.get(m) ?? []) set.add(b);
+      out.set(g.no, set);
+    }
+    return out;
+  };
+  const seen = new Set<string>();
+  const locked: Cell[] = [];
+  for (const c of inp.locked ?? []) {
+    const g = gOf.get(c.student_id);
+    if (!g || seen.has(`${g.no}:${c.week}`)) continue;
+    seen.add(`${g.no}:${c.week}`);
+    locked.push({ student_id: g.no, week: c.week, book_id: c.book_id });
+  }
+  const res = generate({ ...inp, students: virtual, locked, hardRead: union(inp.hardRead), softRead: union(inp.softRead) });
+  if (res.errors.length) return { ...res, errors: res.errors.map((e) => e.replace(/murid \(mis\. Kelompok/g, "kelompok (mis. Kelompok")) };
+  const cells: Cell[] = [];
+  for (const c of res.cells) for (const m of groups.find((g) => g.no === c.student_id)!.members) cells.push({ student_id: m, week: c.week, book_id: c.book_id });
+  return { ...res, cells };
 }

@@ -137,6 +137,8 @@ export async function createProgram(fd: FormData): Promise<Result> {
     const months = toInt(fd.get("months"), 3, 12);
     const copies = toInt(fd.get("copies"), 1, 20) ?? 2;
     const mode = String(fd.get("mode"));
+    const allocMode = fd.get("alloc_mode") === "kelompok" ? "kelompok" : "murid";
+    const groupSize = toInt(fd.get("group_size"), 2, 500) ?? 5;
     if (!instId || !(await getInstitution(instId))) return fail("Institusi tidak ditemukan.");
     if (!months || ![3, 6, 12].includes(months)) return fail("Durasi harus 3, 6, atau 12 bulan.");
 
@@ -154,9 +156,9 @@ export async function createProgram(fd: FormData): Promise<Result> {
       start = s;
     }
     await sql().query(
-      `INSERT INTO programs (institution_id, months, weeks, start_date, mode, continues_from, week_offset, copies)
-       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8)`,
-      [instId, months, months * WEEKS_PER_MONTH, start, mode === "lanjutan" ? "lanjutan" : "awal_bulan", cont, offset, copies],
+      `INSERT INTO programs (institution_id, months, weeks, start_date, mode, continues_from, week_offset, copies, alloc_mode, group_size)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10)`,
+      [instId, months, months * WEEKS_PER_MONTH, start, mode === "lanjutan" ? "lanjutan" : "awal_bulan", cont, offset, copies, allocMode, groupSize],
     );
     refresh();
     return ok("Program dibuat. Statusnya menunggu data murid: unggah template atau minta guru mengunggahnya.");
@@ -173,6 +175,11 @@ export async function updateProgram(fd: FormData): Promise<Result> {
     const roster = await programRoster(p.id);
     const next: Program = { ...p, months, weeks: months * WEEKS_PER_MONTH };
     let from = 1;
+    // Mode alokasi/ukuran kelompok hanya boleh diubah sebelum minggu pertama dirilis (mengubahnya merusak riwayat yang berjalan).
+    if (releasedWeeks(p.start_date, p.weeks, Date.now()) === 0 || p.status !== "siap") {
+      next.alloc_mode = fd.get("alloc_mode") === "kelompok" ? "kelompok" : "murid";
+      next.group_size = toInt(fd.get("group_size"), 2, 500) ?? p.group_size;
+    }
 
     if (mode !== "lanjutan") {
       const s = resolveStart(mode, String(fd.get("month") ?? ""), Date.now());

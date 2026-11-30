@@ -10,7 +10,7 @@ type Opt = { id: number; label: string };
 
 function Form(props: {
   institutionId: number;
-  program?: { id: number; months: number; copies: number; status: string };
+  program?: { id: number; months: number; copies: number; status: string; alloc_mode?: string; group_size?: number; locked?: boolean };
   prev: Opt[];
   onClose: () => void;
 }) {
@@ -19,6 +19,8 @@ function Form(props: {
   const today = todayWib(Date.now());
   const monday = nextMonday(Date.now());
   const running = edit && props.program!.status === "siap";
+  const [alloc, setAlloc] = useState<"murid" | "kelompok">(props.program?.alloc_mode === "kelompok" ? "kelompok" : "murid");
+  const allocLocked = edit && !!props.program!.locked; // sudah ada minggu dirilis
   const canContinueFromPrev = !edit && props.prev.length > 0;
   return (
     <Modal title={edit ? "Atur program" : "Buat program"} onClose={props.onClose}>
@@ -42,6 +44,29 @@ function Form(props: {
             </div>
           )}
         </div>
+
+        <fieldset style={{ border: "1px solid var(--border, #e5e7eb)", borderRadius: 12, padding: "8px 12px", margin: "0 0 12px" }} disabled={allocLocked}>
+          <legend className="f" style={{ padding: "0 6px" }}>Cara pembagian buku</legend>
+          <input type="hidden" name="alloc_mode" value={alloc} />
+          <label className="radio">
+            <input type="radio" checked={alloc === "murid"} onChange={() => setAlloc("murid")} />
+            <span><strong>1 murid 1 buku</strong> (sesuai level murid)<div className="muted small">Tiap murid mendapat judul sendiri setiap minggu.</div></span>
+          </label>
+          <label className="radio">
+            <input type="radio" checked={alloc === "kelompok"} onChange={() => setAlloc("kelompok")} />
+            <span>
+              <strong>1 kelompok 1 buku</strong>
+              <div className="muted small">Sistem membentuk kelompok otomatis (satu kelompok = satu level) dan semua anggota membaca judul yang sama. Kelompok tidak pernah menerima judul yang sama dua kali dalam satu program.</div>
+              {alloc === "kelompok" && (
+                <div style={{ marginTop: 8 }}>
+                  <label className="f" htmlFor="group_size">Maksimal murid per kelompok</label>
+                  <input id="group_size" name="group_size" type="number" min={2} max={500} defaultValue={props.program?.group_size ?? 5} className="input" style={{ maxWidth: 140 }} />
+                </div>
+              )}
+            </span>
+          </label>
+          {allocLocked && <div className="muted small">Tidak dapat diubah: program sudah berjalan.</div>}
+        </fieldset>
 
         <label className="radio">
           <input type="radio" checked={mode === "awal_bulan"} onChange={() => setMode("awal_bulan")} />
@@ -107,7 +132,7 @@ export function CreateProgramButton(props: { institutionId: number; prev: Opt[] 
   );
 }
 
-export function ProgramAdminActions(props: { institutionId: number; program: { id: number; months: number; copies: number; status: string }; backHref: string }) {
+export function ProgramAdminActions(props: { institutionId: number; program: { id: number; months: number; copies: number; status: string; alloc_mode?: string; group_size?: number; locked?: boolean }; backHref: string }) {
   const [open, setOpen] = useState(false);
   const [res, setRes] = useState<Result | null>(null);
   return (

@@ -27,9 +27,12 @@ export type Program = {
   status: "menunggu_data" | "siap";
   copies: number;
   alloc_error: string | null;
+  alloc_mode: "murid" | "kelompok";
+  group_size: number;
+  assess_unlocked: number[]; // minggu (lokal) yang dibuka manual oleh admin untuk unggah asesmen
 };
 
-export type RosterRow = { id: number; nis: string; name: string; level: Level };
+export type RosterRow = { id: number; nis: string; name: string; level: Level; kelas?: number | null; grp?: number | null };
 
 export const STATUS_LABEL: Record<UserStatus, string> = {
   menunggu_email: "Menunggu konfirmasi email",

@@ -5,19 +5,21 @@ import { Badge } from "@/components/ui";
 import ProgressBar from "@/components/ProgressBar";
 import RosterUpload from "@/components/RosterUpload";
 import AsesmenTab from "@/components/AsesmenTab";
+import KelolaTab from "@/components/KelolaTab";
 import { LEVELS, type Level } from "@/lib/engine";
 import { PHASE_LABEL, addDays, dayName, fmtDate, type Phase } from "@/lib/schedule";
 
-type Tab = "saat_ini" | "tabel" | "minggu" | "unduh" | "asesmen" | "murid";
+type Tab = "saat_ini" | "tabel" | "minggu" | "unduh" | "asesmen" | "murid" | "kelola";
 export type PanelProps = {
   role: "admin" | "guru";
-  program: { id: number; months: number; weeks: number; start_date: string; week_offset: number; status: string; alloc_error: string | null };
+  program: { id: number; months: number; weeks: number; start_date: string; week_offset: number; status: string; alloc_error: string | null; alloc_mode: "murid" | "kelompok"; group_size: number; assess_unlocked: number[] };
   institution: { id: number; name: string };
   released: number;
   phase: Phase;
   pct: number;
   label: string;
-  roster: { id: number; nis: string; name: string; level: Level }[];
+  roster: { id: number; nis: string; name: string; level: Level; kelas?: number | null; grp?: number | null }[];
+  books?: { id: number; title: string; level: Level }[];
   cells: { student_id: number; week: number; book_id: number }[];
   titles: Record<number, string>;
   copyFrom: { id: number; label: string } | null;
@@ -82,11 +84,11 @@ export default function ProgramPanel(p: PanelProps) {
           <ProgressBar pct={p.pct} label={p.label} />
         )}
         {program.alloc_error && <div className="notice err">Alokasi terakhir gagal: {program.alloc_error}</div>}
-        {!needsData && <p className="muted small" style={{ margin: "8px 0 0" }}>{roster.length} murid · {counts}</p>}
+        {!needsData && <p className="muted small" style={{ margin: "8px 0 0" }}>{roster.length} murid · {counts}{program.alloc_mode === "kelompok" ? ` · mode kelompok (maks. ${program.group_size} murid/kelompok)` : ""}</p>}
       </div>
 
       <div className="tabs" role="tablist">
-        {([["saat_ini", "Saat ini"], ["tabel", "Tabel alokasi"], ["minggu", "Per minggu"], ["unduh", "Unduh"], ["asesmen", "Asesmen"], ["murid", "Data murid"]] as const).map(([k, l]) => (
+        {([["saat_ini", "Saat ini"], ["tabel", "Tabel alokasi"], ["minggu", "Per minggu"], ["unduh", "Unduh"], ["asesmen", "Asesmen"], ["murid", "Data murid"], ...(admin && !needsData ? ([["kelola", "Kelola"]] as const) : [])] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -110,7 +112,7 @@ export default function ProgramPanel(p: PanelProps) {
                     <tr key={s.id}>
                       <td data-label="NIS">{s.nis}</td>
                       <td data-label="Nama" style={{ fontWeight: 600 }}>{s.name}</td>
-                      <td data-label="Level"><Badge level={s.level} /></td>
+                      <td data-label="Level"><Badge level={s.level} />{program.alloc_mode === "kelompok" && s.grp != null && <span className="muted small"> · Kel. {s.grp}</span>}</td>
                       <td data-label="Buku">{title(s.id, nowWeek) || "-"}</td>
                     </tr>
                   ))}
@@ -224,6 +226,8 @@ export default function ProgramPanel(p: PanelProps) {
       )}
 
       {tab === "asesmen" && (needsData ? <div className="notice warn">Unggah data murid dulu agar asesmen dapat dibuat.</div> : <AsesmenTab programId={program.id} admin={admin} />)}
+
+      {tab === "kelola" && admin && p.books && <KelolaTab program={program} roster={roster} cells={p.cells} books={p.books} released={released} />}
 
       {tab === "murid" && (
         <RosterUpload programId={program.id} institutionId={p.institution.id} hasRoster={roster.length > 0} running={program.status === "siap" && released > 0} copyFrom={roster.length === 0 ? p.copyFrom : null} />

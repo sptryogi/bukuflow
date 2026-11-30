@@ -3,7 +3,8 @@
 import { PDFDocument } from "pdf-lib";
 import { sql } from "@/lib/db";
 import { fail, ok, refresh, run, toInt } from "@/lib/act";
-import { getProgram } from "@/lib/q";
+import { allBooks, getProgram } from "@/lib/q";
+import { matchTitles, parseKunci } from "@/lib/kunci";
 import { saveResult } from "@/lib/asesmen";
 import type { Result } from "@/lib/result";
 
@@ -58,5 +59,31 @@ export async function uploadTemplate(fd: FormData): Promise<Result> {
     );
     refresh();
     return ok("Template asesmen disimpan.");
+  }, "admin");
+}
+
+/** Impor/perbarui kunci jawaban dari Excel (Judul, Nomer Pertanyaan, Pertanyaan, Jawaban yang diharapkan). Menimpa kunci judul yang sama. */
+export async function importKunci(fd: FormData): Promise<Result> {
+  return run(async () => {
+    const f = fd.get("file");
+    if (!(f instanceof File) || f.size === 0) return fail("Pilih file Excel (.xlsx) kunci jawaban.");
+    if (f.size > 4 * 1024 * 1024) return fail("Ukuran file maksimal 4 MB.");
+    const parsed = await parseKunci(Buffer.from(await f.arrayBuffer()));
+    if (parsed.error) return fail(parsed.error);
+    const books = await allBooks();
+    const map = matchTitles(books, parsed.rows);
+    const rows = parsed.rows.filter((r) => map.get(r.title));
+    const unknown = [...map.entries()].filter(([, b]) => !b).map(([t]) => t);
+    for (let i = 0; i < rows.length; i += 300) {
+      const part = rows.slice(i, i + 300);
+      await sql().query(
+        `INSERT INTO assessment_keys (book_id, no, question, expected) SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::text[])
+         ON CONFLICT (book_id, no) DO UPDATE SET question = EXCLUDED.question, expected = EXCLUDED.expected`,
+        [part.map((r) => map.get(r.title)!.id), part.map((r) => r.no), part.map((r) => r.question), part.map((r) => r.expected)],
+      );
+    }
+    refresh();
+    const titles = new Set(rows.map((r) => map.get(r.title)!.id)).size;
+    return ok(`Kunci diperbarui: ${rows.length} soal untuk ${titles} judul.${unknown.length ? ` ${unknown.length} judul tidak cocok dengan katalog dan dilewati.` : ""}`, unknown.slice(0, 20));
   }, "admin");
 }

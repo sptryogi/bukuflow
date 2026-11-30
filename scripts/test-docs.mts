@@ -1,6 +1,7 @@
 // Tes pembuat docx/PDF + parser penilaian (tanpa jaringan/DB). Hasil contoh ditulis ke folder yang diberikan sebagai argumen.
 import { writeFileSync, mkdirSync } from "node:fs";
 import { parseAssessment, parseOcr, snap, aspekText, nameOk, total } from "../src/lib/assess.ts";
+import { matchStudentLoose, findBook, nameScore } from "../src/lib/match.ts";
 import { buildDocx, buildPdf, FILE_NAMES } from "../src/lib/docs.ts";
 
 let fail = 0;
@@ -15,6 +16,14 @@ ok(a.total === 15 && total(a.butir) === 15, "total dihitung ulang");
 ok(aspekText(a.aspek.tata_bahasa).startsWith("Belum ada butir dengan bukti kuat pada aspek ini. Nilai aspek ditahan; baca ulang nomor 1, 3. Fokus perbaikan nomor 4, 6, 7."), "aspekText");
 ok(parseOcr('{"nis":"1","nama":"A","judul":"B","jawaban":["x"]}')!.jawaban.length === 10, "ocr 10");
 
+const cand = [{ id: 1, nis: "101", name: "Khalid Rahman Hakim", level: "Madya" }, { id: 2, nis: "102", name: "Khalid Rahman Hakim", level: "Mahir" }, { id: 3, nis: "103", name: "Siti Aminah", level: "Pemula" }];
+ok(matchStudentLoose(cand, "", "Siti Aminnah", "Pemula")?.id === 3, "nama salah 1 huruf cocok");
+ok(matchStudentLoose(cand, "", "Khalid Rahman Hakim", "Mahir")?.id === 2, "level membedakan nama kembar");
+ok(matchStudentLoose(cand, "", "Khalid Rahman Hakim") === null, "nama kembar tanpa level = ambigu");
+ok(matchStudentLoose(cand, "103", "tulisan buram")?.id === 3, "NIS cadangan");
+ok(matchStudentLoose(cand, "", "Harun Alrasyid") === null && nameScore("Harun", "Khalid Rahman") === 0, "nama beda ditolak");
+const bk = [{ id: 1, title: "Legenda Selat Bali" }, { id: 2, title: "Angsa & Telur Emas" }, { id: 3, title: "Si Kancil dan Buaya" }];
+ok(findBook(bk, "angsa dan telur emas")?.id === 2 && findBook(bk, "Legenda Selat Balii")?.id === 1 && findBook(bk, "Buku Lain Sekali") === null, "findBook");
 const keys = Array.from({ length: 10 }, (_, i) => ({ no: i + 1, question: `Pertanyaan contoh nomor ${i + 1} tentang isi buku yang cukup panjang supaya baris membungkus ke baris berikutnya?`, expected: "x" }));
 const full = parseAssessment(JSON.stringify({ butir: keys.map((k, i) => ({ no: k.no, skor: [10, 5, 0][i % 3], komentar: "Jawaban sesuai kunci", tahan: i === 1 })), aspek: { tata_bahasa: { kuat: [2], perbaikan: [4], tahan: [], saran: "Latih satu kalimat utuh." }, substansi: { kuat: [1], perbaikan: [], tahan: [2], saran: "Cari kembali tokoh." }, berpikir_kritis: { kuat: [], perbaikan: [9], tahan: [], saran: "Tulis pendapat dan alasan." } } }), ans)!;
 const input = { name: "Khalid Rahman", nis: "2024001", level: "Madya", title: "Sigmund Freud", weekGlobal: 3, date: "26 Nov 2026", keys, ocrAnswers: ans.map((x) => x || ""), answers: ans.map((x) => (x ? x + " (diedit)" : "Contoh jawaban lengkap murid yang agak panjang untuk menguji pembungkusan baris pada dokumen.")), grade: { ...full, namaRead: "Harun", nisRead: "2024001" }, hold: true };

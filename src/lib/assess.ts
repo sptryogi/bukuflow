@@ -1,6 +1,7 @@
 // Logika murni penilaian asesmen (tanpa jaringan/DB): prompt, parser, pembulatan skor 0/5/10, dan penyusun teks evaluasi.
+import { nameScore } from "./match";
 export type Level = "Pemula" | "Madya" | "Mahir";
-export type Ocr = { nis: string; nama: string; judul: string; jawaban: string[]; perluCek: boolean; alasan: string };
+export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; perluCek: boolean; alasan: string };
 export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
@@ -30,13 +31,13 @@ function json(text: string): Record<string, unknown> | null {
 export function ocrPrompt(): string {
   return `Ini foto/scan satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor).
 Tugasmu HANYA menyalin (transkripsi/OCR), bukan menilai:
-1. Baca NIS, Nama, dan judul buku di bagian atas kertas.
+1. Baca identitas di bagian atas kertas. Susunan dan label kolomnya BISA BERBEDA (kertas dari template lama): cari NAMA murid (terpenting), LEVEL (Pemula/Madya/Mahir) bila ada, NIS dan kelas bila ada, serta judul buku. Tulis apa adanya, abaikan perbedaan format header.
 2. Untuk soal 1-10, salin jawaban tulisan tangan APA ADANYA. Jangan memperbaiki ejaan, tata bahasa, atau isi.
 3. Bagian yang tidak bisa dibaca tulis ${UNREADABLE}. Jawaban kosong tulis "" (string kosong).
 4. Set perlu_cek=true bila foto buram/terpotong, NIS/nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
 
 Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" (urut soal 1..10):
-{"nis":"","nama":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
+{"nis":"","nama":"","level":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
 
 export function parseOcr(text: string): Ocr | null {
@@ -53,7 +54,7 @@ export function parseOcr(text: string): Ocr | null {
   } else if (raw && typeof raw === "object") arr = Array.from({ length: 10 }, (_, i) => (raw as Record<string, unknown>)[String(i + 1)]);
   else return null;
   const jawaban = arr.map((v) => pick(v).trim().slice(0, 1500));
-  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim(), judul: String(j.judul ?? "").trim(), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
+  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim(), level: String(j.level ?? "").trim(), judul: String(j.judul ?? "").trim(), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
 }
 
 const LEVEL_RULE: Record<string, string> = {
@@ -129,7 +130,6 @@ export function catatan(m: Meta): string[] {
   const out: string[] = [];
   const same = m.nama && norm(m.nama) === norm(m.registered);
   out.push(m.nama ? `Nama tulisan tangan ${m.nama}${same ? "" : `; nama terdaftar ${m.registered}`}.` : `Nama tulisan tangan tidak terbaca; nama terdaftar ${m.registered}.`);
-  if (m.nisRead && m.nisRead.replace(/\W/g, "") !== m.nis.replace(/\W/g, "")) out.push(`NIS di kertas ${m.nisRead}; NIS terdaftar ${m.nis}.`);
   if (m.tahan.length) out.push(`Ejaan jawaban ${list(m.tahan)} kurang jelas; perlu verifikasi.`);
   out.push("Penanda [tidak terbaca] atau poin ditahan berarti bukti belum pasti, bukan jawaban kosong. Skor satu aspek ditahan bila ada butirnya yang belum terbaca.");
   if (m.hold) out.push("Nilai pada lembar dengan identitas berbeda belum boleh dilekatkan ke akun/NIS sampai nama dikonfirmasi.");
@@ -138,9 +138,8 @@ export function catatan(m: Meta): string[] {
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** Nama di kertas "cocok" bila ada kata (>=3 huruf) yang sama dengan nama terdaftar; kosong = tidak diketahui (dianggap cocok). */
+/** Nama di kertas "cocok" bila minimal setengah kata namanya mirip nama terdaftar (toleran salah baca 1 huruf); kosong = tidak diketahui (dianggap cocok). */
 export function nameOk(read: string, registered: string): boolean {
   if (!norm(read)) return true;
-  const r = new Set(norm(registered).split(" ").filter((t) => t.length >= 3));
-  return norm(read).split(" ").some((t) => t.length >= 3 && r.has(t));
+  return nameScore(read, registered) >= 0.5;
 }

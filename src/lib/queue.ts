@@ -2,7 +2,8 @@
 // oleh SATU pekerja sekaligus (dijaga "lease" di tabel settings) agar tidak membanjiri API penilai.
 import { sql } from "./db";
 import { assessAnswers, transcribeScan } from "./grader";
-import { matchStudent, titleMatches } from "./gradeParse";
+import { titleMatches } from "./gradeParse";
+import { matchStudentLoose } from "./match";
 import { nameOk, total } from "./assess";
 import { saveResult, weekRows, type SheetRow } from "./asesmen";
 import { keysOf, upsertSheet } from "./sheets";
@@ -51,9 +52,9 @@ async function gradeItem(it: Item, rowsOf: (p: number, w: number) => Promise<She
   const ocr = t.ocr;
 
   if (!target) {
-    const hit = matchStudent(rows.map((r) => ({ id: r.student_id, nis: r.nis, name: r.name })), ocr.nis, ocr.nama);
+    const hit = matchStudentLoose(rows.map((r) => ({ id: r.student_id, nis: r.nis, name: r.name, level: r.level })), ocr.nis, ocr.nama, ocr.level);
     target = hit ? rows.find((r) => r.student_id === hit.id) ?? null : null;
-    if (!target) return { status: "gagal", note: `NIS/nama pada kertas${ocr.nis ? ` (${ocr.nis})` : ""} tidak cocok dengan murid yang menerima asesmen minggu ini.` };
+    if (!target) return { status: "gagal", note: `Nama pada kertas${ocr.nama ? ` ("${ocr.nama}")` : ""} tidak cocok dengan murid yang menerima asesmen minggu ini.` };
   }
   const keys = await keysOf(target.book_id!);
   if (keys.length < 10) return { status: "gagal", note: `Kunci jawaban "${target.title}" belum ada (jalankan npm run db:kunci).` };
@@ -63,11 +64,9 @@ async function gradeItem(it: Item, rowsOf: (p: number, w: number) => Promise<She
   if (!as.ok) return retry(as.error);
 
   const notes: string[] = [];
-  const nisDiff = !!ocr.nis && ocr.nis.replace(/\W/g, "") !== target.nis.replace(/\W/g, "");
   const nOk = nameOk(ocr.nama, target.name);
   const hold = !nOk; // nama di kertas berbeda dari murid terdaftar: nilai belum boleh dilekatkan ke NIS
   if (hold) notes.push(`Nama di kertas "${ocr.nama}" berbeda dari ${target.name}; nilai ditahan sampai dikonfirmasi guru.`);
-  else if (nisDiff) notes.push(`NIS di kertas (${ocr.nis}) berbeda dari ${target.nis}.`);
   if (ocr.judul && !titleMatches(ocr.judul, target.title!)) notes.push(`Judul di kertas "${ocr.judul}" berbeda dari alokasi "${target.title}".`);
   if (as.a.butir.some((b) => b.tahan)) notes.push("Ada jawaban yang tidak terbaca.");
   if (ocr.perluCek) notes.push(ocr.alasan || "Foto kurang jelas.");

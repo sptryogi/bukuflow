@@ -183,3 +183,10 @@ CREATE TABLE IF NOT EXISTS assessment_sheets (
 CREATE UNIQUE INDEX IF NOT EXISTS assessment_sheets_uq ON assessment_sheets (program_id, student_id, week, is_test);
 
 ALTER TABLE assessment_queue ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false;
+
+-- Kelas murid (1-12), mode alokasi (per murid / per kelompok), kelompok, dan izin unggah asesmen minggu lampau.
+ALTER TABLE students ADD COLUMN IF NOT EXISTS kelas int CHECK (kelas BETWEEN 1 AND 12);
+ALTER TABLE programs ADD COLUMN IF NOT EXISTS alloc_mode text NOT NULL DEFAULT 'murid' CHECK (alloc_mode IN ('murid', 'kelompok'));
+ALTER TABLE programs ADD COLUMN IF NOT EXISTS group_size int NOT NULL DEFAULT 5 CHECK (group_size BETWEEN 2 AND 500);
+ALTER TABLE programs ADD COLUMN IF NOT EXISTS assess_unlocked int[] NOT NULL DEFAULT '{}';
+ALTER TABLE program_students ADD COLUMN IF NOT EXISTS grp int;
