@@ -12,7 +12,7 @@ type Data = {
   downloads: { week: number; kind: string; items: number; at: string; who: string | null }[] | null;
 };
 type Log = { id: number; name: string; state: "proses" | "ok" | "gagal"; text: string };
-type QS = { stat: { menunggu: number; diproses: number; selesai: number; perlu_cek: number; gagal: number }; failed: { id: number; label: string | null; note: string | null }[] };
+type QS = { eta: number; stat: { menunggu: number; diproses: number; selesai: number; perlu_cek: number; gagal: number }; failed: { id: number; label: string | null; note: string | null }[] };
 
 const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 
@@ -118,12 +118,12 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
   useEffect(() => { void load(null); }, [load]);
 
   const loadQ = useCallback(async () => {
-    if (!admin || week === null) return;
+    if (week === null) return;
     try {
       const r = await fetch(`/api/asesmen/${programId}/queue?week=${week}${test ? "&test=1" : ""}`, { cache: "no-store" });
       if (r.ok) setQs((await r.json()) as QS);
     } catch { /* abaikan, coba lagi pada putaran berikutnya */ }
-  }, [admin, programId, week, test]);
+  }, [programId, week, test]);
 
   // Segarkan berkala: admin melihat progres antrean; semua pengguna melihat nilai yang masuk setelah unggah.
   useEffect(() => {
@@ -131,10 +131,10 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
     void loadQ();
     const t = setInterval(() => {
       void loadQ();
-      if (Date.now() < pollUntil.current || (admin && qs && (qs.stat.menunggu > 0 || qs.stat.diproses > 0))) void load(week);
-    }, 8000);
+      if (Date.now() < pollUntil.current || (qs && (qs.stat.menunggu > 0 || qs.stat.diproses > 0))) void load(week);
+    }, 6000);
     return () => clearInterval(t);
-  }, [week, admin, load, loadQ, qs]);
+  }, [week, load, loadQ, qs]);
 
   if (err) return <div className="notice err">{err}</div>;
   if (!d || week === null) return <p className="muted">Memuat…</p>;
@@ -198,7 +198,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
     await Promise.all([worker(), worker(), worker()]);
     setBusy(false);
     if (okN) {
-      setOkMsg(`Unggah berhasil: ${okN} lembar diterima. Penilaian berjalan di latar belakang; nilai muncul di tabel setelah selesai.${admin ? "" : " Anda boleh menutup halaman ini."}`);
+      setOkMsg(`Unggah berhasil: ${okN} lembar diterima. Penilaian berjalan di latar belakang; nilai muncul di tabel setelah selesai.${admin ? "" : " Pantau progres pada bar di bawah; hasil scan asli dan hasil penilaian muncul di bagian 3."}`);
       pollUntil.current = Date.now() + 20 * 60_000;
     }
     await load(week);
@@ -272,7 +272,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
         )}
       </div>
 
-      {admin && qs && qs.stat.menunggu + qs.stat.diproses + qs.stat.selesai + qs.stat.perlu_cek + qs.stat.gagal > 0 && (() => {
+      {qs && qs.stat.menunggu + qs.stat.diproses + qs.stat.selesai + qs.stat.perlu_cek + qs.stat.gagal > 0 && (() => {
         const s = qs.stat;
         const all = s.menunggu + s.diproses + s.selesai + s.perlu_cek + s.gagal;
         const done = s.selesai + s.perlu_cek + s.gagal;
@@ -284,7 +284,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
               <div style={{ width: `${pct}%`, height: "100%", background: "var(--primary, #4361ee)", transition: "width .4s" }} />
             </div>
             <p className="small" style={{ margin: 0 }}>
-              <strong>{done}</strong> dari <strong>{all}</strong> lembar selesai diproses ({pct}%){s.menunggu + s.diproses > 0 ? " · berjalan di latar belakang" : " · selesai"}
+              <strong>{done}</strong> dari <strong>{all}</strong> lembar selesai diproses ({pct}%){s.menunggu + s.diproses > 0 ? ` · berjalan di latar belakang, perkiraan sisa ${qs.eta >= 60 ? `±${Math.ceil(qs.eta / 60)} menit` : `±${Math.max(10, qs.eta)} detik`}` : " · selesai"}
             </p>
             <div className="chips" style={{ marginTop: 8 }}>
               <span className="pill info">Menunggu {s.menunggu}</span>
@@ -293,7 +293,8 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
               <span className="pill warn">Perlu dicek {s.perlu_cek}</span>
               <span className="pill" style={s.gagal ? { color: "var(--danger)" } : undefined}>Gagal {s.gagal}</span>
             </div>
-            {qs.failed.length > 0 && (
+            {!admin && s.gagal > 0 && <p className="small" style={{ color: "var(--danger)", margin: "8px 0 0" }}>{s.gagal} lembar gagal dibaca. Foto ulang lebih jelas lalu unggah lagi, atau hubungi admin.</p>}
+            {admin && qs.failed.length > 0 && (
               <>
                 <ul className="small" style={{ margin: "10px 0 6px", paddingLeft: 18 }}>
                   {qs.failed.slice(0, 10).map((f) => <li key={f.id} style={{ color: "var(--danger)" }}><span className="muted">{f.label ?? `#${f.id}`}</span> · {f.note}</li>)}

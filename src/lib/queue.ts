@@ -135,12 +135,16 @@ export async function runAndChain(origin: string): Promise<void> {
 
 export type QueueStat = { menunggu: number; diproses: number; selesai: number; perlu_cek: number; gagal: number };
 
-export async function queueStat(programId: number, week: number, isTest = false): Promise<{ stat: QueueStat; failed: { id: number; label: string | null; note: string | null }[] }> {
+export async function queueStat(programId: number, week: number, isTest = false): Promise<{ stat: QueueStat; eta: number; failed: { id: number; label: string | null; note: string | null }[] }> {
   const r = await q().query(`SELECT status, count(*)::int AS n FROM assessment_queue WHERE program_id = $1 AND week = $2 AND is_test = $3 GROUP BY status`, [programId, week, isTest]);
   const stat: QueueStat = { menunggu: 0, diproses: 0, selesai: 0, perlu_cek: 0, gagal: 0 };
   for (const x of r) stat[x.status as keyof QueueStat] = x.n;
   const failed = (await q().query(`SELECT id, label, note FROM assessment_queue WHERE program_id = $1 AND week = $2 AND is_test = $3 AND status = 'gagal' ORDER BY id DESC LIMIT 30`, [programId, week, isTest])) as { id: number; label: string | null; note: string | null }[];
-  return { stat, failed };
+  // Perkiraan sisa waktu (detik): rata-rata lama proses 20 lembar terakhir x jumlah putaran paralel yang tersisa.
+  const av = (await q().query(`SELECT avg(extract(epoch FROM finished_at - started_at))::float AS s FROM (SELECT started_at, finished_at FROM assessment_queue WHERE finished_at IS NOT NULL AND started_at IS NOT NULL ORDER BY id DESC LIMIT 20) t`)) as { s: number | null }[];
+  const per = Math.min(90, Math.max(8, av[0]?.s ?? 25));
+  const eta = Math.ceil((stat.menunggu + stat.diproses) / BATCH) * Math.round(per);
+  return { stat, eta, failed };
 }
 
 export async function retryFailed(programId: number, week: number, isTest = false): Promise<void> {
