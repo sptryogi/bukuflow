@@ -151,7 +151,7 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
           <div style={{ marginTop: 10 }}>
             {prev.applied ? <div className="notice ok">{prev.message}</div> : (
               <p className="small" style={{ margin: "0 0 6px" }}>
-                <strong>{prev.changes.length}</strong> perubahan, {prev.unchanged} tidak berubah{red > 0 && <> · <strong style={{ color: "#b91c1c" }}>{red} peringatan merah</strong></>}.
+                <strong>{prev.changes.length}</strong> perubahan, {prev.unchanged} tidak berubah{prev.skipped > 0 && <>, {prev.skipped} baris kosong/“-” dilewati</>}{red > 0 && <> · <strong style={{ color: "#b91c1c" }}>{red} peringatan merah</strong></>}.
               </p>
             )}
             {prev.errors.length > 0 && <div className="notice err"><ul style={{ margin: 0 }}>{prev.errors.slice(0, 10).map((e, i) => <li key={i}>{e}</li>)}</ul>Perbaiki baris di atas sebelum menyimpan.</div>}

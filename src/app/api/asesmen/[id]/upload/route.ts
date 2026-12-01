@@ -42,7 +42,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const w = await windowOf(p, week);
   const now = Date.now();
   if (user.role === "guru" && (now < w.opens || now > w.closes)) {
-    return json({ ok: false, error: now < w.opens ? "Unggah nilai belum dibuka untuk minggu ini." : "Batas unggah minggu ini sudah lewat. Hubungi admin." }, 403);
+    // Kompensasi: setelah batas unggah, guru tetap boleh mengunggah untuk 1 murid yang nilainya masih kosong (dihitung 0 di rekap).
+    const r = now > w.closes && only ? (await weekRows(p.id, week)).find((x) => x.student_id === only) : null;
+    if (!(r && r.book_id && r.score === null)) {
+      return json({ ok: false, error: now < w.opens ? "Unggah nilai belum dibuka untuk minggu ini." : "Batas unggah minggu ini sudah lewat. Kompensasi: gunakan tombol Foto pada baris murid yang belum bernilai." }, 403);
+    }
   }
   if (!graderReady()) return json({ ok: false, error: "Penilaian otomatis belum aktif (DEEPSEEK_API_KEY). Isi nilai manual di tabel." }, 503);
   if (!(await throttle(`grade:${user.id}`, 800, 3600))) return json({ ok: false, error: "Terlalu banyak unggahan dalam satu jam." }, 429);

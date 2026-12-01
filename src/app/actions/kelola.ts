@@ -90,7 +90,10 @@ export async function syncWeekExcel(fd: FormData): Promise<SyncPreview> {
     const cur = new Map(cells.filter((c) => c.week === week).map((c) => [c.student_id, c.book_id]));
     const errors: string[] = [];
     const picked = new Map<number, { row: number; book: (typeof books)[number] }>();
+    let skipped = 0;
     for (const r of parsed.rows) {
+      // judul kosong atau "-": murid tidak menerima buku minggu ini / tidak diubah
+      if (!r.title || /^[\s\-–—_.\/]+$/.test(r.title) || /^(tidak ada|n\/?a|kosong)$/i.test(r.title.trim())) { skipped++; continue; }
       let st = r.nis ? roster.find((x) => x.nis === r.nis) : undefined;
       if (!st) {
         const hit = matchStudentLoose(roster.map((x) => ({ id: x.id, nis: x.nis, name: x.name, level: x.level })), r.nis, r.name, r.level);
@@ -122,7 +125,7 @@ export async function syncWeekExcel(fd: FormData): Promise<SyncPreview> {
     }
 
     const apply = String(fd.get("apply")) === "1";
-    if (!apply) return { ok: true, week, changes, unchanged, errors, applied: false };
+    if (!apply) return { ok: true, week, changes, unchanged, skipped, errors, applied: false };
     if (errors.length) return { ok: false, error: "Masih ada baris yang tidak dikenali. Perbaiki file lalu periksa ulang." };
     if (changes.length) {
       await sql().query(
@@ -132,7 +135,7 @@ export async function syncWeekExcel(fd: FormData): Promise<SyncPreview> {
       );
       refresh();
     }
-    return { ok: true, week, changes, unchanged, errors, applied: true, message: `${changes.length} alokasi minggu ke-${p.week_offset + week} disinkronkan${changes.some((c) => c.alerts.some((a) => a.kind === "merah")) ? " (ada peringatan merah yang Anda setujui)" : ""}.` };
+    return { ok: true, week, changes, unchanged, skipped, errors, applied: true, message: `${changes.length} alokasi minggu ke-${p.week_offset + week} disinkronkan${changes.some((c) => c.alerts.some((a) => a.kind === "merah")) ? " (ada peringatan merah yang Anda setujui)" : ""}.` };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Terjadi kesalahan." };
   }

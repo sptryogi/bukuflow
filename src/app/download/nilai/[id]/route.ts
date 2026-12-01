@@ -1,6 +1,6 @@
 import { actor } from "@/lib/session";
-import { allScores, programFor } from "@/lib/asesmen";
-import { getInstitution, programRoster } from "@/lib/q";
+import { allScores, closedWeeks, programFor } from "@/lib/asesmen";
+import { getInstitution, programCells, programRoster } from "@/lib/q";
 import { buildResultXlsx, type GridInput } from "@/lib/excel";
 import { buildResultPdf } from "@/lib/pdf";
 import { fmtDate, phase } from "@/lib/schedule";
@@ -22,26 +22,30 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const { p } = got;
   const [inst, roster, scores] = await Promise.all([getInstitution(p.institution_id), programRoster(p.id), allScores(p.id)]);
   const prog = await weekProgress(p.id);
+  const [closed, cells] = await Promise.all([closedWeeks(p), programCells(p.id)]);
+  const hasBook = new Set(cells.map((c) => `${c.student_id}:${c.week}`));
+  // Aturan: minggu yang sudah tutup, murid yang punya buku tetapi tidak ada nilai = 0 (tidak mengerjakan). Tanpa buku = kosong, tidak dihitung.
+  const val = (sid: number, w: number): number | undefined => scores.get(`${sid}:${w}`) ?? (closed.has(w) && hasBook.has(`${sid}:${w}`) ? 0 : undefined);
   const u = new URL(req.url);
   const only = Number(u.searchParams.get("week")) || 0; // rekap satu minggu (nomor lokal 1..n)
   const akhir = u.searchParams.get("scope") === "akhir"; // rekap akhir program (+ kolom rata-rata)
   // Realtime: memuat semua nilai yang SUDAH masuk, walau belum semua murid selesai. Yang belum selesai diberi label "Sementara".
-  const scored = [...new Set([...scores.keys()].map((k) => Number(k.split(":")[1])))].sort((a, b) => a - b);
+  const scored = [...new Set([...[...scores.keys()].map((k) => Number(k.split(":")[1])), ...[...closed].filter((w) => cells.some((c) => c.week === w))])].sort((a, b) => a - b);
   const weeks = only ? scored.filter((w) => w === only) : scored;
   if (!weeks.length) return new Response("Belum ada nilai yang masuk.", { status: 409 });
-  const partial = weeks.some((w) => !prog.get(w)?.complete) || (akhir && phase(p.status, p.start_date, p.weeks, Date.now()) !== "selesai");
+  const partial = weeks.some((w) => !closed.has(w) && !prog.get(w)?.complete) || (akhir && phase(p.status, p.start_date, p.weeks, Date.now()) !== "selesai");
 
   const grid: GridInput = {
     weeks: weeks.map((w) => p.week_offset + w),
     students: roster,
     title: (sid: number, gw: number) => {
-      const v = scores.get(`${sid}:${gw - p.week_offset}`);
+      const v = val(sid, gw - p.week_offset);
       return v === undefined ? "" : String(v);
     },
   };
   if (akhir) {
     grid.avg = (sid: number) => {
-      const v = weeks.map((w) => scores.get(`${sid}:${w}`)).filter((x): x is number => x !== undefined);
+      const v = weeks.map((w) => val(sid, w)).filter((x): x is number => x !== undefined);
       return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : "";
     };
   }

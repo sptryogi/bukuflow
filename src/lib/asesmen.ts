@@ -23,6 +23,14 @@ export async function windowOf(p: Program, week: number) {
   return { ...w, settings: s, unlocked: false };
 }
 
+/** Minggu yang batas unggahnya sudah lewat: murid ber-buku tanpa nilai dihitung 0 di rekap (tidak mengerjakan). Minggu dengan izin khusus admin dianggap belum tutup. */
+export async function closedWeeks(p: Program): Promise<Set<number>> {
+  const now = Date.now();
+  const out = new Set<number>();
+  for (let w = 1; w <= p.weeks; w++) if (now > (await windowOf(p, w)).closes) out.add(w);
+  return out;
+}
+
 export type SheetRow = {
   student_id: number; nis: string; name: string; level: string; kelas: number | null;
   book_id: number | null; title: string | null; has_tpl: boolean;

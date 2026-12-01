@@ -15,5 +15,5 @@ export type Preview =
 export type SyncAlert = { kind: "merah" | "kuning"; text: string };
 export type SyncChange = { sid: number; nis: string; name: string; level: string; from: string | null; to: string; alerts: SyncAlert[] };
 export type SyncPreview =
-  | { ok: true; week: number; changes: SyncChange[]; unchanged: number; errors: string[]; applied: boolean; message?: string }
+  | { ok: true; week: number; changes: SyncChange[]; unchanged: number; skipped: number; errors: string[]; applied: boolean; message?: string }
   | { ok: false; error: string };

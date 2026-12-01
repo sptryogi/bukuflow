@@ -145,7 +145,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
   const noTpl = d.rows.filter((r) => !r.has_tpl);
   const t = q.trim().toLowerCase();
   const rows = d.rows.filter((r) => !t || r.name.toLowerCase().includes(t) || r.nis.toLowerCase().includes(t));
-  const anyScore = d.weeks.some((x) => x.graded > 0);
+  const anyScore = d.weeks.some((x) => x.graded > 0 || x.state === "tutup");
 
   async function sendAll(files: File[], studentId?: number) {
     setBusy(true);
@@ -327,14 +327,14 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
                     {r.status === "dinilai" && <span className="pill ok">Terbaca</span>}
                     {r.status === "perlu_cek" && <span className="pill warn">Perlu dicek</span>}
                     {r.status === "manual" && <span className="pill info">Manual</span>}
-                    {!r.status && <span className="muted small">Belum ada</span>}
+                    {!r.status && (r.book_id && cur.state === "tutup" ? <span className="pill" title="Minggu sudah tutup: dihitung 0 di rekap sampai guru mengisi kompensasi">Tidak mengerjakan · 0</span> : <span className="muted small">{r.book_id ? "Belum ada" : "Tanpa buku"}</span>)}
                   </td>
                   <td className="act nowrap">
                     {r.has_tpl && canPrint && <a className="btn sm" href={`/download/asesmen/${programId}?week=${cur.week}&student=${r.student_id}`}>PDF</a>}{" "}
                     {r.book_id && (
-                      <label className="btn sm" style={canUpload && d.graderReady && !busy ? undefined : { opacity: 0.5, pointerEvents: "none" }}>
+                      <label className="btn sm" title={canUpload ? undefined : "Kompensasi"} style={(canUpload || (cur.state === "tutup" && r.score === null)) && d.graderReady && !busy ? undefined : { opacity: 0.5, pointerEvents: "none" }}>
                         Foto
-                        <input type="file" accept="image/*,application/pdf" hidden disabled={busy || !canUpload || !d.graderReady} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void sendAll([f], r.student_id); }} />
+                        <input type="file" accept="image/*,application/pdf" hidden disabled={busy || !(canUpload || (cur.state === "tutup" && r.score === null)) || !d.graderReady} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void sendAll([f], r.student_id); }} />
                       </label>
                     )}
                   </td>
@@ -344,7 +344,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
             </tbody>
           </table>
         </div>
-        <p className="muted small" style={{ marginBottom: 0 }}>Nilai 0-100 (10 soal × 10). Klik kotak nilai untuk mengoreksi, lalu Enter. Baris “Perlu dicek” sebaiknya dilihat guru.</p>
+        <p className="muted small" style={{ marginBottom: 0 }}>Nilai 0-100 (10 soal × 10). Klik kotak nilai untuk mengoreksi, lalu Enter. Baris “Perlu dicek” sebaiknya dilihat guru. Setelah batas unggah, murid yang tidak mengerjakan otomatis bernilai 0 di rekap; bila guru memberi kompensasi, isi nilai manual atau pakai tombol Foto di barisnya, dan rekap ikut berubah.</p>
       </div>
 
       <div className="card">
@@ -356,16 +356,16 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
               <table>
                 <thead><tr><th>Minggu</th><th>Status</th><th>Unduh</th></tr></thead>
                 <tbody>
-                  {d.weeks.filter((x) => x.graded > 0).map((x) => (
+                  {d.weeks.filter((x) => x.graded > 0 || x.state === "tutup").map((x) => (
                     <tr key={x.week}>
                       <td>Minggu ke-{x.global}</td>
-                      <td>{x.complete ? <span className="pill ok">Lengkap</span> : <span className="pill warn">Sementara · {x.graded}/{d.total}{x.pending ? ` · ${x.pending} antre` : ""}</span>}</td>
+                      <td>{x.complete || x.state === "tutup" ? <span className="pill ok">{x.complete ? "Lengkap" : "Final"} · {x.graded}/{d.total}{x.complete ? "" : " (sisanya 0)"}</span> : <span className="pill warn">Sementara · {x.graded}/{d.total}{x.pending ? ` · ${x.pending} antre` : ""}</span>}</td>
                       <td className="nowrap"><a className="btn sm" href={`/download/nilai/${programId}?week=${x.week}&format=xlsx`}>Excel</a> <a className="btn sm" href={`/download/nilai/${programId}?week=${x.week}&format=pdf`}>PDF</a></td>
                     </tr>
                   ))}
                   <tr>
                     <td><strong>Rekap akhir program</strong></td>
-                    <td>{d.weeks.length === d.totalWeeks && d.weeks.every((x) => x.complete) && d.weeks[d.weeks.length - 1].state === "tutup" ? <span className="pill ok">Final</span> : <span className="pill warn">Sementara · program belum selesai/lengkap</span>}</td>
+                    <td>{d.weeks.length === d.totalWeeks && d.weeks.every((x) => x.complete || x.state === "tutup") && d.weeks[d.weeks.length - 1].state === "tutup" ? <span className="pill ok">Final</span> : <span className="pill warn">Sementara · program belum selesai/lengkap</span>}</td>
                     <td className="nowrap"><a className="btn sm primary" href={`/download/nilai/${programId}?scope=akhir&format=xlsx`}>Excel</a> <a className="btn sm primary" href={`/download/nilai/${programId}?scope=akhir&format=pdf`}>PDF</a></td>
                   </tr>
                 </tbody>

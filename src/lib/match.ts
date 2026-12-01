@@ -60,7 +60,11 @@ export function findBook<T extends { id: number; title: string }>(books: T[], te
     .map((b) => {
       const t = fold(b.title).split(" ").filter((x) => x.length >= 3);
       const hit = a.filter((x) => t.some((y) => tokenEq(x, y))).length;
-      return { b, s: t.length ? hit / Math.max(a.length, t.length) : 0 };
+      if (!t.length) return { b, s: 0 };
+      const base = hit / Math.max(a.length, t.length);
+      // judul di Excel lebih panjang/pendek dari katalog (mis. ada subjudul/keterangan): semua kata sisi yang pendek ada di sisi panjang
+      const inside = Math.min(a.length, t.length) >= 2 && hit === Math.min(a.length, t.length);
+      return { b, s: inside ? Math.max(base, 0.6 + 0.3 * base) : base };
     })
     .filter((x) => x.s >= 0.6)
     .sort((x, y) => y.s - x.s);
