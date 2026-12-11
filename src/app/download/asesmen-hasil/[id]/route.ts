@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough } from "fflate";
 import { actor } from "@/lib/session";
 import { getInstitution } from "@/lib/q";
 import { programFor } from "@/lib/asesmen";
+import { pseudoKeys } from "@/lib/assess";
 import { buildDocx, buildPdf, FILE_NAMES, safe, toDocInput } from "@/lib/docs";
 import { keysOf, scanOf, sheetById, sheetsOfWeek, type SheetFull } from "@/lib/sheets";
 
@@ -34,7 +35,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (test && user.role !== "admin") return new Response("Forbidden", { status: 403 });
   const inst = await getInstitution(p.institution_id);
   const keyCache = new Map<number, Awaited<ReturnType<typeof keysOf>>>();
-  const keysFor = async (bookId: number | null) => {
+  const keysFor = async (s: SheetFull) => {
+    if (s.grade?.src === "pdf") return pseudoKeys(s.ocr); // soal dari PDF stok: soal dibaca dari kertas, tanpa kunci
+    const bookId = s.book_id;
     if (!bookId) return [];
     if (!keyCache.has(bookId)) keyCache.set(bookId, await keysOf(bookId));
     return keyCache.get(bookId)!;
@@ -52,7 +55,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const sc = await scanOf(p.id, s.id);
       return sc ? dl(new Uint8Array(Buffer.from(sc.b64, "base64")), `${base}_asli.${EXT[sc.type] ?? "jpg"}`, sc.type) : new Response("Scan tidak ada", { status: 404 });
     }
-    const di = toDocInput(s, await keysFor(s.book_id), p.week_offset);
+    const di = toDocInput(s, await keysFor(s), p.week_offset);
     if (!di) return new Response("Lembar belum dinilai / kunci belum ada.", { status: 409 });
     if (file === "pdf") return dl(await buildPdf(di), `${base}.pdf`, "application/pdf");
     const n = Number(file);
@@ -102,7 +105,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
             if (sc) add(`Folder_Asli/${s.level}/${nm}.${EXT[sc.type] ?? "jpg"}`, new Uint8Array(Buffer.from(sc.b64, "base64")));
           }
           if (withHasil || kind === "pdf") {
-            const di = toDocInput(s, await keysFor(s.book_id), p.week_offset);
+            const di = toDocInput(s, await keysFor(s), p.week_offset);
             if (!di) { skipped.push(`${s.name}: belum dinilai / kunci belum ada`); continue; }
             if (withHasil) {
               const docs = await Promise.all(([1, 2, 3, 4] as const).map((n) => buildDocx(di, n)));

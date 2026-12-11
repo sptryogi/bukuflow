@@ -190,3 +190,12 @@ ALTER TABLE programs ADD COLUMN IF NOT EXISTS alloc_mode text NOT NULL DEFAULT '
 ALTER TABLE programs ADD COLUMN IF NOT EXISTS group_size int NOT NULL DEFAULT 5 CHECK (group_size BETWEEN 2 AND 500);
 ALTER TABLE programs ADD COLUMN IF NOT EXISTS assess_unlocked int[] NOT NULL DEFAULT '{}';
 ALTER TABLE program_students ADD COLUMN IF NOT EXISTS grp int;
+
+-- Sumber soal lembar asesmen per program-minggu: 'excel' (soal + kunci dari Excel) atau 'pdf' (soal dari PDF stok, dinilai tanpa kunci).
+CREATE TABLE IF NOT EXISTS assessment_src (
+  program_id int NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  week int NOT NULL,
+  src text NOT NULL CHECK (src IN ('excel','pdf')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (program_id, week)
+);

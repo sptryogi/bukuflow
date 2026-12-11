@@ -83,8 +83,8 @@ async function ask(content: unknown, max: number): Promise<{ ok: true; text: str
 }
 
 /** Tahap 1: OCR tulisan tangan -> transkrip (tanpa menilai). */
-export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
-  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000);
+export async function transcribeScan(image: Buffer, mediaType: string, withQ = false): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
+  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt(withQ) }], 4000);
   if (!r.ok) return r;
   const ocr = parseOcr(r.text);
   if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));

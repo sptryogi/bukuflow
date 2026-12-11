@@ -3,7 +3,7 @@ import { programFor, recentDownloads, weekRows, weekSummary, windowOf } from "@/
 import { programRoster } from "@/lib/q";
 import { graderReady } from "@/lib/grader";
 import { releasedWeeks } from "@/lib/schedule";
-import { weekProgress } from "@/lib/sheets";
+import { srcOf, weekProgress } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +43,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     weeks,
     week,
     rows,
+    src: visible >= 1 ? await srcOf(p.id, week) : "excel",
     downloads: admin ? await recentDownloads(p.id) : null,
   });
 }

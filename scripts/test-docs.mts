@@ -22,6 +22,7 @@ ok(matchStudentLoose(cand, "", "Khalid Rahman Hakim", "Mahir")?.id === 2, "level
 ok(matchStudentLoose(cand, "", "Khalid Rahman Hakim") === null, "nama kembar tanpa level = ambigu");
 ok(matchStudentLoose(cand, "103", "tulisan buram")?.id === 3, "NIS cadangan");
 ok(matchStudentLoose(cand, "", "Harun Alrasyid") === null && nameScore("Harun", "Khalid Rahman") === 0, "nama beda ditolak");
+ok(findBook([{ id: 1, title: "Perang Dunia 1" }, { id: 2, title: "Perang Dunia 2" }], "Perang Dunia") === null && findBook([{ id: 1, title: "Si Kancil" }, { id: 2, title: "Malin Kundang" }], "Si Kancl.")?.id === 1, "judul 1 huruf/titik");
 const bk = [{ id: 1, title: "Legenda Selat Bali" }, { id: 2, title: "Angsa & Telur Emas" }, { id: 3, title: "Si Kancil dan Buaya" }];
 ok(findBook(bk, "Angsa dan Telur Emas (Dongeng Aesop, edisi bergambar)")?.id === 2 && findBook(bk, "angsa dan telur emas")?.id === 2 && findBook(bk, "Legenda Selat Balii")?.id === 1 && findBook(bk, "Buku Lain Sekali") === null, "findBook");
 const keys = Array.from({ length: 10 }, (_, i) => ({ no: i + 1, question: `Pertanyaan contoh nomor ${i + 1} tentang isi buku yang cukup panjang supaya baris membungkus ke baris berikutnya?`, expected: "x" }));

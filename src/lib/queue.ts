@@ -4,9 +4,9 @@ import { sql } from "./db";
 import { assessAnswers, transcribeScan } from "./grader";
 import { titleMatches } from "./gradeParse";
 import { matchStudentLoose } from "./match";
-import { nameOk, total } from "./assess";
+import { nameOk, pseudoKeys, total } from "./assess";
 import { saveResult, weekRows, type SheetRow } from "./asesmen";
-import { keysOf, upsertSheet } from "./sheets";
+import { keysOf, srcOf, upsertSheet } from "./sheets";
 
 type Row = Record<string, any>;
 const q = () => sql();
@@ -47,7 +47,8 @@ async function gradeItem(it: Item, rowsOf: (p: number, w: number) => Promise<She
   const img = Buffer.from(it.image_b64, "base64");
 
   // Tahap 1: OCR (transkrip tulisan tangan apa adanya).
-  const t = await transcribeScan(img, it.media_type);
+  const src = await srcOf(it.program_id, it.week);
+  const t = await transcribeScan(img, it.media_type, src === "pdf");
   if (!t.ok) return retry(t.error);
   const ocr = t.ocr;
 
@@ -56,8 +57,8 @@ async function gradeItem(it: Item, rowsOf: (p: number, w: number) => Promise<She
     target = hit ? rows.find((r) => r.student_id === hit.id) ?? null : null;
     if (!target) return { status: "gagal", note: `Nama pada kertas${ocr.nama ? ` ("${ocr.nama}")` : ""} tidak cocok dengan murid yang menerima asesmen minggu ini.` };
   }
-  const keys = await keysOf(target.book_id!);
-  if (keys.length < 10) return { status: "gagal", note: `Kunci jawaban "${target.title}" belum ada (jalankan npm run db:kunci).` };
+  const keys = src === "pdf" ? pseudoKeys(ocr) : await keysOf(target.book_id!);
+  if (src === "excel" && keys.length < 10) return { status: "gagal", note: `Kunci jawaban "${target.title}" belum ada (jalankan npm run db:kunci).` };
 
   // Tahap 2: penilaian teks terhadap kunci, menyesuaikan level murid; skor hanya 0/5/10.
   const as = await assessAnswers(target.level, target.title!, keys, ocr.jawaban);
@@ -75,7 +76,7 @@ async function gradeItem(it: Item, rowsOf: (p: number, w: number) => Promise<She
   const sum = total(as.a.butir);
   await upsertSheet({
     programId: it.program_id, studentId: target.student_id, week: it.week, isTest: it.is_test, bookId: target.book_id, scanB64: it.image_b64, scanType: it.media_type,
-    ocr, answers: ocr.jawaban, grade: { ...as.a, total: sum, nisRead: ocr.nis, namaRead: ocr.nama, judulRead: ocr.judul }, status, hold, note: notes.join(" "), userId: it.uploaded_by,
+    ocr, answers: ocr.jawaban, grade: { ...as.a, total: sum, nisRead: ocr.nis, namaRead: ocr.nama, judulRead: ocr.judul, src }, status, hold, note: notes.join(" "), userId: it.uploaded_by,
   });
   if (!it.is_test && !hold) await saveResult(it.program_id, target.student_id, it.week, sum, status, { butir: as.a.butir, alasan: notes.join(" ") }, it.uploaded_by);
   return { status: status === "perlu_cek" ? "perlu_cek" : "selesai", student: target.student_id, score: sum, note: notes.join(" ") };

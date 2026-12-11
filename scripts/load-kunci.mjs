@@ -5,9 +5,15 @@
 // File lain: node --env-file=.env.local scripts/load-kunci.mjs path/ke/file.xlsx
 import ExcelJS from "exceljs";
 import { fileURLToPath } from "node:url";
+import { readdirSync, statSync } from "node:fs";
 
 const arg = process.argv.slice(2).find((a) => a.endsWith(".xlsx"));
-const file = arg ?? fileURLToPath(new URL("./kunci/Kunci_Jawaban_101_Asesmen.xlsx", import.meta.url));
+// Tanpa argumen: pakai file .xlsx TERBARU di scripts/kunci/ (taruh versi baru di sana lalu jalankan npm run db:kunci).
+const dir = fileURLToPath(new URL("./kunci/", import.meta.url));
+const latest = readdirSync(dir).filter((f) => /\.xlsx$/i.test(f) && !f.startsWith("~$")).map((f) => ({ f, t: statSync(dir + f).mtimeMs })).sort((a, b) => b.t - a.t)[0]?.f;
+if (!arg && !latest) { console.error("Taruh file Excel kunci di scripts/kunci/ atau beri path: npm run db:kunci -- path.xlsx"); process.exit(1); }
+const file = arg ?? dir + latest;
+console.log("File kunci:", file);
 const norm = (s) => String(s).toLowerCase().replace(/&/g, " dan ").replace(/[^a-z0-9]+/g, " ").trim();
 const ALIAS = { "terjadinya selat bali": "legenda selat bali" }; // judul di Excel/PDF beda dengan katalog
 const dry = process.argv.includes("--dry");

@@ -7,7 +7,7 @@ import HasilAsesmen from "./HasilAsesmen";
 type Row = { student_id: number; nis: string; name: string; level: string; book_id: number | null; title: string | null; has_tpl: boolean; score: number | null; status: string | null };
 type Wk = { week: number; global: number; opens: number; closes: number; state: "belum" | "buka" | "tutup"; graded: number; complete: boolean; pending: number };
 type Data = {
-  now: number; total: number; totalWeeks: number; graderReady: boolean; week: number; rows: Row[]; weeks: Wk[];
+  src?: "excel" | "pdf"; now: number; total: number; totalWeeks: number; graderReady: boolean; week: number; rows: Row[]; weeks: Wk[];
   settings: { printDay: number; deadlineHours: number };
   downloads: { week: number; kind: string; items: number; at: string; who: string | null }[] | null;
 };
@@ -100,6 +100,7 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
   const [tick, setTick] = useState(0);
   const [qs, setQs] = useState<QS | null>(null);
   const [okMsg, setOkMsg] = useState("");
+  const [srcMap, setSrcMap] = useState<Record<number, "excel" | "pdf">>({});
   const [test, setTest] = useState(false); // mode uji coba (admin): data tidak masuk rekap nilai
 
   const load = useCallback(async (w?: number | null) => {
@@ -140,6 +141,11 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
   if (!d || week === null) return <p className="muted">Memuat…</p>;
   const cur = d.weeks.find((x) => x.week === week);
   if (!cur) return <div className="notice warn">Belum ada minggu yang dirilis.</div>;
+  const src = srcMap[week] ?? d.src ?? "excel";
+  const setSrc = (s: "excel" | "pdf", save: boolean) => {
+    setSrcMap((m) => ({ ...m, [week]: s }));
+    if (save) void fetch(`/api/asesmen/${programId}/src`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ week, src: s }) });
+  };
   const canPrint = admin || cur.state !== "belum";
   const canUpload = admin || cur.state === "buka";
   const noTpl = d.rows.filter((r) => !r.has_tpl);
@@ -230,9 +236,19 @@ export default function AsesmenTab({ programId, admin }: { programId: number; ad
           Isi lembar otomatis: NIS, Nama, Level, dan Tanggal. Satu murid satu PDF, dikemas dalam satu ZIP.
         </p>
         {canPrint ? (
-          <div className="row">
-            <a className="btn primary" href={`/download/asesmen/${programId}?week=${cur.week}`}>Unduh semua (ZIP)</a>
-          </div>
+          <>
+            <p className="small" style={{ margin: "0 0 6px" }}><strong>Pilih versi soal</strong>. Pilihan ini disimpan untuk minggu ini dan menentukan cara penilaian saat hasil diunggah.</p>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <a className={`btn ${src === "excel" ? "primary" : ""}`} href={`/download/asesmen/${programId}?week=${cur.week}&src=excel`} onClick={() => setSrc("excel", false)}>Unduh ZIP · soal dari Excel</a>
+              <a className={`btn ${src === "pdf" ? "primary" : ""}`} href={`/download/asesmen/${programId}?week=${cur.week}&src=pdf`} onClick={() => setSrc("pdf", false)}>Unduh ZIP · soal dari PDF stok</a>
+            </div>
+            <p className="muted small" style={{ margin: "8px 0 0" }}>
+              Versi aktif minggu ini: <strong>{src === "excel" ? "Soal dari Excel (dinilai memakai kunci jawaban)" : "Soal dari PDF stok (dinilai tanpa kunci: soal dibaca dari kertas, nilai berdasarkan pengetahuan umum tentang buku)"}</strong>.
+              {" "}Lembar yang sudah dicetak sebelumnya? Tetapkan versinya tanpa mengunduh:{" "}
+              <button className="btn sm" onClick={() => setSrc("excel", true)} disabled={src === "excel"}>Excel</button>{" "}
+              <button className="btn sm" onClick={() => setSrc("pdf", true)} disabled={src === "pdf"}>PDF stok</button>
+            </p>
+          </>
         ) : <button className="btn" disabled>Belum dibuka</button>}
         {noTpl.length > 0 && (
           <div className="notice warn">{noTpl.length} murid belum bisa dicetak karena template asesmen judulnya belum tersedia{admin ? " (lengkapi di menu Buku → Stok Asesmen)." : ". Hubungi admin."}</div>

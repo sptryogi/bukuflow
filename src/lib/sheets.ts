@@ -5,7 +5,7 @@ import type { Assessment, Key, Ocr } from "./assess";
 type Row = Record<string, any>;
 const q = () => sql();
 
-export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string };
+export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string; src?: "excel" | "pdf" };
 export type SheetFull = {
   id: number; program_id: number; student_id: number; week: number; is_test: boolean; book_id: number | null;
   nis: string; name: string; level: string; title: string | null;
@@ -13,6 +13,16 @@ export type SheetFull = {
   status: "dinilai" | "perlu_cek" | "dikonfirmasi"; hold: boolean; note: string | null; scan_type: string | null; has_scan: boolean;
   updated_at: string; edited_at: string | null;
 };
+
+export type Src = "excel" | "pdf";
+/** Sumber soal lembar minggu itu. Belum dipilih = 'excel' (perilaku semula). */
+export async function srcOf(programId: number, week: number): Promise<Src> {
+  const r = await q().query(`SELECT src FROM assessment_src WHERE program_id = $1 AND week = $2`, [programId, week]);
+  return r[0]?.src === "pdf" ? "pdf" : "excel";
+}
+export async function setSrc(programId: number, week: number, src: Src): Promise<void> {
+  await q().query(`INSERT INTO assessment_src (program_id, week, src) VALUES ($1, $2, $3) ON CONFLICT (program_id, week) DO UPDATE SET src = EXCLUDED.src, updated_at = now()`, [programId, week, src]);
+}
 
 export async function keysOf(bookId: number): Promise<Key[]> {
   const r = await q().query(`SELECT no, question, expected FROM assessment_keys WHERE book_id = $1 ORDER BY no`, [bookId]);

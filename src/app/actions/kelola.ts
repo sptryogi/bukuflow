@@ -5,7 +5,7 @@ import { actor } from "@/lib/session";
 import { allBooks, getProgram, programCells, programRoster, readHistory } from "@/lib/q";
 import { persistProgram } from "@/lib/build";
 import { parseWeekAlloc } from "@/lib/excel";
-import { findBook, matchStudentLoose } from "@/lib/match";
+import { findBook, closestBooks, matchStudentLoose } from "@/lib/match";
 import { LEVELS, type Level } from "@/lib/engine";
 import { releasedWeeks } from "@/lib/schedule";
 import { fail, ok, refresh, run, toInt } from "@/lib/act";
@@ -101,7 +101,7 @@ export async function syncWeekExcel(fd: FormData): Promise<SyncPreview> {
       }
       if (!st) { errors.push(`Baris ${r.line}: murid tidak ditemukan (${r.nis || r.name}).`); continue; }
       const b = findBook(books, r.title);
-      if (!b) { errors.push(`Baris ${r.line} (${st.name}): judul "${r.title}" tidak dikenali.`); continue; }
+      if (!b) { errors.push(`Baris ${r.line} (${st.name}): judul "${r.title}" tidak dikenali. Mungkin maksud: ${closestBooks(books, r.title).map((x) => `"${x.title}"`).join(" atau ")}.`); continue; }
       picked.set(st.id, { row: r.line, book: b });
     }
 

@@ -1,7 +1,8 @@
 import { Zip, ZipPassThrough } from "fflate";
 import { actor } from "@/lib/session";
 import { logDownload, programFor, templateB64s, weekRows, windowOf } from "@/lib/asesmen";
-import { openTemplate, stampSheet } from "@/lib/sheet";
+import { openTemplate, questionSheet, stampSheet } from "@/lib/sheet";
+import { keysOf, setSrc, srcOf, type Src } from "@/lib/sheets";
 import { getInstitution } from "@/lib/q";
 import { dayName, fmtDate, sheetDate } from "@/lib/schedule";
 import type { PDFDocument } from "pdf-lib";
@@ -32,9 +33,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     return new Response(`Asesmen minggu ini baru bisa dicetak ${dayName(d)} ${fmtDate(d)} pukul 02.00 WIB.`, { status: 403 });
   }
 
+  // Sumber soal: ?src=excel (soal dari Excel kunci jawaban) | pdf (soal dari PDF stok). Pilihan disimpan per minggu dan menentukan cara penilaian.
+  const qsrc = url.searchParams.get("src");
+  const src: Src = qsrc === "excel" || qsrc === "pdf" ? qsrc : await srcOf(p.id, week);
+  if (qsrc === "excel" || qsrc === "pdf") await setSrc(p.id, week, src);
   const only = Number(url.searchParams.get("student")) || null;
   const rows = (await weekRows(p.id, week)).filter((r) => (only ? r.student_id === only : true));
   const tpls = await templateB64s([...new Set(rows.map((r) => r.book_id).filter((x): x is number => !!x))]);
+  const keyCache = new Map<number, Awaited<ReturnType<typeof keysOf>>>();
   const docs = new Map<number, PDFDocument>();
   const date = sheetDate(Date.now());
   const inst = await getInstitution(p.institution_id);
@@ -44,22 +50,38 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const missing: string[] = [];
   const files: { name: string; data: Uint8Array }[] = [];
   for (const r of rows) {
+    const fname = `${safe(r.nis, 20)}_${safe(r.name)}_Minggu${gw}.pdf`;
+    if (src === "excel") {
+      if (!r.book_id) { missing.push(`${r.nis} - ${r.name}: (belum ada buku)`); continue; }
+      if (!keyCache.has(r.book_id)) keyCache.set(r.book_id, await keysOf(r.book_id));
+      const ks = keyCache.get(r.book_id)!;
+      if (ks.length < 10) { missing.push(`${r.nis} - ${r.name}: ${r.title} (soal/kunci Excel belum ada)`); continue; }
+      // Format sama dengan PDF stok (header, judul, footer); hanya soal yang diganti dengan soal dari Excel.
+      const b64x = tpls.get(r.book_id);
+      const fields = { nis: r.nis, name: r.name, level: r.level, kelas: r.kelas, date };
+      if (b64x) {
+        let tp = docs.get(r.book_id);
+        if (!tp) docs.set(r.book_id, (tp = await openTemplate(b64x)));
+        files.push({ name: fname, data: await stampSheet(tp, fields, ks) });
+      } else files.push({ name: fname, data: await questionSheet({ ...fields, title: r.title ?? "" }, ks) });
+      continue;
+    }
     const b64 = r.book_id ? tpls.get(r.book_id) : undefined;
     if (!b64) {
       missing.push(`${r.nis} - ${r.name}: ${r.title ?? "(belum ada buku)"}`);
       continue;
     }
-    let src = docs.get(r.book_id!);
-    if (!src) docs.set(r.book_id!, (src = await openTemplate(b64)));
-    files.push({ name: `${safe(r.nis, 20)}_${safe(r.name)}_Minggu${gw}.pdf`, data: await stampSheet(src, { nis: r.nis, name: r.name, level: r.level, kelas: r.kelas, date }) });
+    let tp = docs.get(r.book_id!);
+    if (!tp) docs.set(r.book_id!, (tp = await openTemplate(b64)));
+    files.push({ name: fname, data: await stampSheet(tp, { nis: r.nis, name: r.name, level: r.level, kelas: r.kelas, date }) });
   }
-  if (!files.length) return new Response(only ? "Template asesmen untuk judul murid ini belum tersedia." : "Belum ada template asesmen untuk judul minggu ini.", { status: 404 });
+  if (!files.length) return new Response(only ? (src === "excel" ? "Soal/kunci Excel untuk judul murid ini belum ada." : "Template PDF stok untuk judul murid ini belum tersedia.") : (src === "excel" ? "Belum ada soal/kunci Excel untuk judul minggu ini." : "Belum ada template PDF stok untuk judul minggu ini."), { status: 404 });
 
   await logDownload(p.id, week, user.id, only ? "satu" : "zip", files.length);
 
   if (only) return new Response(new Uint8Array(files[0].data), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${files[0].name}"` } });
 
-  if (missing.length) files.push({ name: "CATATAN_tanpa_template.txt", data: new TextEncoder().encode("Murid berikut belum bisa dibuatkan lembar karena template asesmen judulnya belum tersedia:\n\n" + missing.join("\n") + "\n") });
+  if (missing.length) files.push({ name: "CATATAN_tanpa_template.txt", data: new TextEncoder().encode("Murid berikut belum bisa dibuatkan lembar karena soal/template judulnya belum tersedia:\n\n" + missing.join("\n") + "\n") });
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const zip = new Zip((err, chunk, final) => {

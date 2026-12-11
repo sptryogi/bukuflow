@@ -1,7 +1,7 @@
 import { actor } from "@/lib/session";
 import { programFor, saveResult } from "@/lib/asesmen";
 import { assessAnswers } from "@/lib/grader";
-import { snap, total } from "@/lib/assess";
+import { pseudoKeys, snap, total } from "@/lib/assess";
 import { evaluasiLines, toDocInput } from "@/lib/docs";
 import { keysOf, sheetById, updateSheet, type GradeStored } from "@/lib/sheets";
 
@@ -29,7 +29,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string; si
   const r = await load(ctx);
   if ("err" in r) return r.err;
   const { sheet, p } = r;
-  const keys = sheet.book_id ? await keysOf(sheet.book_id) : [];
+  const keys = sheet.grade?.src === "pdf" ? pseudoKeys(sheet.ocr) : sheet.book_id ? await keysOf(sheet.book_id) : [];
   const di = toDocInput(sheet, keys, p.week_offset);
   return Response.json({
     id: sheet.id, name: sheet.name, nis: sheet.nis, level: sheet.level, title: sheet.title, week: sheet.week, weekGlobal: p.week_offset + sheet.week,
@@ -57,11 +57,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; s
   let grade: GradeStored = sheet.grade;
   let manual = false;
   if (b.regrade === true) {
-    const keys = await keysOf(sheet.book_id);
+    const keys = sheet.grade?.src === "pdf" ? pseudoKeys(sheet.ocr) : await keysOf(sheet.book_id);
     if (keys.length < 10) return Response.json({ ok: false, error: "Kunci jawaban belum ada." }, { status: 409 });
     const a = await assessAnswers(sheet.level, sheet.title ?? "", keys, answers);
     if (!a.ok) return Response.json({ ok: false, error: a.error }, { status: 502 });
-    grade = { ...a.a, total: total(a.a.butir), nisRead: grade.nisRead, namaRead: grade.namaRead, judulRead: grade.judulRead };
+    grade = { ...a.a, total: total(a.a.butir), nisRead: grade.nisRead, namaRead: grade.namaRead, judulRead: grade.judulRead, src: grade.src };
   } else if (Array.isArray(b.scores) && b.scores.length === 10) {
     const sc = (b.scores as unknown[]).map(snap);
     manual = sc.some((v, i) => v !== grade.butir[i].skor);

@@ -1,7 +1,7 @@
 // Logika murni penilaian asesmen (tanpa jaringan/DB): prompt, parser, pembulatan skor 0/5/10, dan penyusun teks evaluasi.
 import { nameScore } from "./match";
 export type Level = "Pemula" | "Madya" | "Mahir";
-export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; perluCek: boolean; alasan: string };
+export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; pertanyaan?: string[]; perluCek: boolean; alasan: string };
 export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
@@ -28,7 +28,7 @@ function json(text: string): Record<string, unknown> | null {
   }
 }
 
-export function ocrPrompt(): string {
+export function ocrPrompt(withQ = false): string {
   return `Ini foto/scan satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor).
 Tugasmu HANYA menyalin (transkripsi/OCR), bukan menilai:
 1. Baca identitas di bagian atas kertas. Susunan dan label kolomnya BISA BERBEDA (kertas dari template lama): cari NAMA murid (terpenting), LEVEL (Pemula/Madya/Mahir) bila ada, NIS dan kelas bila ada, serta judul buku. Tulis apa adanya, abaikan perbedaan format header.
@@ -36,8 +36,9 @@ Tugasmu HANYA menyalin (transkripsi/OCR), bukan menilai:
 3. Bagian yang tidak bisa dibaca tulis ${UNREADABLE}. Jawaban kosong tulis "" (string kosong).
 4. Set perlu_cek=true bila foto buram/terpotong, NIS/nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
 
+${withQ ? `5. Salin juga TEKS SOAL tercetak 1-10 ke "pertanyaan" (apa adanya, ringkas bila sangat panjang).\n` : ""}
 Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" (urut soal 1..10):
-{"nis":"","nama":"","level":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
+{"nis":"","nama":"","level":"","judul":"",${withQ ? '"pertanyaan":["","","","","","","","","",""],' : ""}"jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
 
 export function parseOcr(text: string): Ocr | null {
@@ -54,7 +55,8 @@ export function parseOcr(text: string): Ocr | null {
   } else if (raw && typeof raw === "object") arr = Array.from({ length: 10 }, (_, i) => (raw as Record<string, unknown>)[String(i + 1)]);
   else return null;
   const jawaban = arr.map((v) => pick(v).trim().slice(0, 1500));
-  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim(), level: String(j.level ?? "").trim(), judul: String(j.judul ?? "").trim(), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
+  const pq = Array.isArray(j.pertanyaan) ? Array.from({ length: 10 }, (_, i) => String((j.pertanyaan as unknown[])[i] ?? "").trim().slice(0, 600)) : undefined;
+  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim(), level: String(j.level ?? "").trim(), judul: String(j.judul ?? "").trim(), jawaban, ...(pq ? { pertanyaan: pq } : {}), perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
 }
 
 const LEVEL_RULE: Record<string, string> = {
@@ -159,6 +161,15 @@ export function catatan(m: Meta): string[] {
   out.push("Penanda [tidak terbaca] atau poin ditahan berarti bukti belum pasti, bukan jawaban kosong. Skor satu aspek ditahan bila ada butirnya yang belum terbaca.");
   if (m.hold) out.push("Nilai pada lembar dengan identitas berbeda belum boleh dilekatkan ke akun/NIS sampai nama dikonfirmasi.");
   return out;
+}
+
+/** Lembar dari PDF stok: soal dibaca dari kertas, tidak ada kunci. Dinilai dengan pengetahuan umum tentang buku dan kewajaran jawaban. */
+export function pseudoKeys(o: Ocr | null): Key[] {
+  return Array.from({ length: 10 }, (_, i) => ({
+    no: i + 1,
+    question: o?.pertanyaan?.[i]?.trim() || "(teks soal tidak terbaca)",
+    expected: "Tidak ada kunci jawaban (soal dari PDF stok). Nilai berdasarkan pengetahuan umum tentang isi buku dan kewajaran jawaban; bila tidak yakin beri 5.",
+  }));
 }
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

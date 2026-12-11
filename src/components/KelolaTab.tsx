@@ -16,6 +16,8 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
   const [roster, setRoster] = useState(r0);
   const [cells, setCells] = useState(c0);
   const [week, setWeek] = useState(Math.min(Math.max(released, 1), program.weeks));
+  const [xWeek, setXWeek] = useState(week); // minggu tujuan untuk Excel (bisa dipilih terpisah)
+  const [sec, setSec] = useState<"alokasi" | "excel" | "murid" | "izin">("alokasi");
   const [q, setQ] = useState("");
   const [level, setLevel] = useState<Level | "Semua">("Semua");
   const [msg, setMsg] = useState<{ ok: boolean; text: string; warn?: string[] } | null>(null);
@@ -74,7 +76,7 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
   const syncFd = (apply: boolean) => {
     const fd = new FormData();
     fd.set("program_id", String(program.id));
-    fd.set("week", String(week));
+    fd.set("week", String(xWeek));
     fd.set("apply", apply ? "1" : "0");
     fd.set("file", file!);
     return fd;
@@ -94,21 +96,27 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
         </div>
       )}
 
-      <div className="card">
+      <div className="chips" style={{ marginBottom: 10 }} role="tablist">
+        {([["alokasi", "Alokasi per minggu"], ["excel", "Sinkron Excel"], ["murid", "Data murid"], ["izin", "Izin unggah"]] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={sec === k} className={`chip ${sec === k ? "on" : ""}`} onClick={() => setSec(k)}>{l}</button>
+        ))}
+      </div>
+
+      <div className="card" style={sec === "alokasi" ? undefined : { display: "none" }}>
         <h2>Alokasi per minggu</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
           Pilih minggu, lalu ganti judul lewat dropdown{kelompok ? " (mode kelompok: berlaku untuk seluruh anggota kelompok)" : ""}. Pilihan berisi judul level murid yang belum pernah diterimanya; bila semuanya sudah habis, judul satu level di atas/bawah ikut tersedia. Minggu lampau juga bisa diubah.
         </p>
         <div className="chips" style={{ marginBottom: 10 }}>
           {Array.from({ length: program.weeks }, (_, i) => i + 1).map((w) => (
-            <button key={w} className={`chip ${w === week ? "on" : ""}`} onClick={() => { setWeek(w); setPrev(null); }}>{g(w)}{w > released ? "·" : ""}</button>
+            <button key={w} className={`chip ${w === week ? "on" : ""}`} onClick={() => { setWeek(w); setXWeek(w); setPrev(null); }}>{g(w)}{w > released ? "·" : ""}</button>
           ))}
         </div>
         <div className="row" style={{ marginBottom: 10 }}>
           <input className="input grow" style={{ minWidth: 180 }} placeholder="Cari nama / NIS…" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="chips">{(["Semua", ...LEVELS] as const).map((l) => <button key={l} className={`chip ${level === l ? "on" : ""}`} onClick={() => setLevel(l)}>{l}</button>)}</div>
         </div>
-        <div className="tablewrap">
+        <div className="tablewrap" style={{ maxHeight: 460, overflowY: "auto" }}>
           <table className="rtable">
             <thead><tr><th>Nama Murid</th><th>Level</th>{kelompok && <th>Kelompok</th>}<th>Buku Minggu ke-{g(week)}</th></tr></thead>
             <tbody>
@@ -136,16 +144,32 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
         </div>
       </div>
 
-      <div className="card">
-        <h2>Sinkron alokasi lewat Excel · Minggu ke-{g(week)}</h2>
+      <div className="card" style={sec === "excel" ? undefined : { display: "none" }}>
+        <h2>Sinkron alokasi lewat Excel</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          1) Unduh template (NIS, Nama Murid, Level, Judul Buku sudah terisi). 2) Ubah <strong>Judul Buku</strong> saja. 3) Unggah, periksa pratinjau, lalu simpan. Judul yang pernah diterima murid diberi <strong style={{ color: "#b91c1c" }}>peringatan merah</strong>, tetapi tetap bisa disimpan. Lembar asesmen yang diunggah guru akan dinilai sesuai alokasi ini.
+          1) Pilih minggu tujuan. 2) Unduh template (NIS, Nama Murid, Level, Judul Buku sudah terisi) dan ubah <strong>Judul Buku</strong> saja; kosongkan atau isi “-” bagi murid yang tidak menerima buku. 3) Unggah, periksa pratinjau, lalu simpan. Judul yang pernah diterima murid diberi <strong style={{ color: "#b91c1c" }}>peringatan merah</strong>, tetapi tetap bisa disimpan. Lembar asesmen yang diunggah guru akan dinilai sesuai alokasi ini.
         </p>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <a className="btn" href={`/download/alokasi-minggu/${program.id}?week=${week}`}>Unduh template minggu ke-{g(week)}</a>
-          <input ref={fileRef} type="file" accept=".xlsx" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPrev(null); }} />
+          <label className="small"><strong>Minggu tujuan</strong>{" "}
+            <select className="input" style={{ width: "auto", display: "inline-block" }} value={xWeek} onChange={(e) => { setXWeek(Number(e.target.value)); setPrev(null); }}>
+              {Array.from({ length: program.weeks }, (_, i) => i + 1).map((w) => <option key={w} value={w}>Minggu ke-{g(w)}{w > released ? " (belum dirilis)" : ""}</option>)}
+            </select>
+          </label>
+          <a className="btn" href={`/download/alokasi-minggu/${program.id}?week=${xWeek}`}>Unduh template minggu ke-{g(xWeek)}</a>
+        </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+          <input ref={fileRef} type="file" accept=".xlsx" onChange={(e) => {
+            const f = e.target.files?.[0] ?? null;
+            setFile(f);
+            setPrev(null);
+            // nama file hasil unduhan memuat nomor minggu ("Alokasi_Minggu12_…"): pilih otomatis
+            const m = f && /minggu\s*_?(\d+)/i.exec(f.name);
+            const lw = m ? Number(m[1]) - program.week_offset : 0;
+            if (lw >= 1 && lw <= program.weeks) setXWeek(lw);
+          }} />
           <button className="btn primary" disabled={!file || pending} onClick={() => start(async () => setPrev(await syncWeekExcel(syncFd(false))))}>{pending ? "Memeriksa…" : "Periksa file"}</button>
         </div>
+        <p className="small muted" style={{ margin: "6px 0 0" }}>File akan diterapkan ke <strong>minggu ke-{g(xWeek)}</strong>; lembar asesmen minggu itu otomatis mengikuti judul yang baru.</p>
         {prev && !prev.ok && <div className="notice err" style={{ marginTop: 10 }}>{prev.error}</div>}
         {prev && prev.ok && (
           <div style={{ marginTop: 10 }}>
@@ -190,7 +214,7 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
         )}
       </div>
 
-      <div className="card">
+      <div className="card" style={sec === "izin" ? undefined : { display: "none" }}>
         <h2>Izin unggah asesmen (minggu lampau)</h2>
         <p className="muted small" style={{ marginTop: 0 }}>Untuk program yang sudah berjalan dan lembarnya sudah diisi sekolah: buka minggu tertentu agar guru bisa mengunggah PDF/foto hasilnya walau jadwal normal sudah lewat. Sebaiknya sinkronkan alokasi minggu itu dulu.</p>
         {relWeeks.length === 0 ? <p className="muted small" style={{ margin: 0 }}>Belum ada minggu yang dirilis.</p> : (
@@ -207,10 +231,10 @@ export default function KelolaTab({ program, roster: r0, cells: c0, books, relea
         )}
       </div>
 
-      <div className="card">
+      <div className="card" style={sec === "murid" ? undefined : { display: "none" }}>
         <h2>Data murid</h2>
         <p className="muted small" style={{ marginTop: 0 }}>Ubah nama, NIS, kelas, atau level. {kelompok ? "Mode kelompok: level tidak bisa diubah satuan." : "Perubahan level tidak mengubah alokasi otomatis; pakai tombol di bawah bila ingin minggu yang belum dirilis dihitung ulang."}</p>
-        <div className="tablewrap">
+        <div className="tablewrap" style={{ maxHeight: 460, overflowY: "auto" }}>
           <table className="rtable">
             <thead><tr><th>NIS</th><th>Nama Murid</th><th>Kelas</th><th>Level</th>{kelompok && <th>Kelompok</th>}<th></th></tr></thead>
             <tbody>
