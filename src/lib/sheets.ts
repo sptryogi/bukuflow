@@ -16,11 +16,20 @@ export type SheetFull = {
 
 export type Src = "excel" | "pdf";
 /** Sumber soal lembar minggu itu. Belum dipilih = 'excel' (perilaku semula). */
+let srcReady: Promise<unknown> | null = null;
+/** Buat tabel bila belum ada (migrasi db:setup terlewat), supaya tab Asesmen tidak macet. Idempotent. */
+function ensureSrc() {
+  return (srcReady ??= q()
+    .query(`CREATE TABLE IF NOT EXISTS assessment_src (program_id int NOT NULL REFERENCES programs(id) ON DELETE CASCADE, week int NOT NULL, src text NOT NULL CHECK (src IN ('excel','pdf')), updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (program_id, week))`)
+    .catch((e) => { srcReady = null; throw e; }));
+}
 export async function srcOf(programId: number, week: number): Promise<Src> {
+  await ensureSrc();
   const r = await q().query(`SELECT src FROM assessment_src WHERE program_id = $1 AND week = $2`, [programId, week]);
   return r[0]?.src === "pdf" ? "pdf" : "excel";
 }
 export async function setSrc(programId: number, week: number, src: Src): Promise<void> {
+  await ensureSrc();
   await q().query(`INSERT INTO assessment_src (program_id, week, src) VALUES ($1, $2, $3) ON CONFLICT (program_id, week) DO UPDATE SET src = EXCLUDED.src, updated_at = now()`, [programId, week, src]);
 }
 
